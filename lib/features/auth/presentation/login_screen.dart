@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/navigation/go_back.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/firebase_auth_repository.dart';
 import 'auth_view_model.dart';
@@ -40,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back))),
+        appBar: AppBar(leading: IconButton(tooltip: 'Volver', onPressed: () => goBack(context, fallback: '/'), icon: const Icon(Icons.arrow_back))),
         body: ListView(padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
           const Icon(Icons.confirmation_number_rounded, color: AppColors.accent, size: 44),
           const SizedBox(height: 22),

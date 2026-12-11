@@ -90,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(onPressed: () => context.push('/mapa'), icon: const Icon(Icons.map_outlined), tooltip: 'Mapa de eventos'),
           IconButton(onPressed: () => context.push('/favoritos'), icon: const Icon(Icons.favorite_border), tooltip: 'Mis favoritos'),
           IconButton(onPressed: () => context.push('/mis-entradas'), icon: const Icon(Icons.confirmation_number_outlined), tooltip: 'Mis entradas'),
-          IconButton(onPressed: () => context.go('/organizador'), icon: const Icon(Icons.account_circle_outlined, size: 28), tooltip: 'Mi cuenta'),
+          IconButton(onPressed: () => context.push('/organizador'), icon: const Icon(Icons.account_circle_outlined, size: 28), tooltip: 'Mi cuenta'),
         ],
       );
 
@@ -109,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 15),
         TextField(
           readOnly: true,
-          onTap: () => context.go('/eventos'),
+          onTap: () => context.push('/eventos'),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Busca música, cine y más', suffixIcon: Icon(Icons.tune)),
         ),
       ]);
@@ -131,7 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _sectionTitle(BuildContext context, String title, String action) => Row(children: [
         Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
-        TextButton(onPressed: () => context.go('/eventos'), child: Text(action)),
+        TextButton(onPressed: () => context.push('/eventos'), child: Text(action)),
       ]);
 
   Widget _featuredList(BuildContext context) => FutureBuilder<List<Event>>(
@@ -158,7 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.only(bottom: 14),
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
-          onTap: () => context.go('/eventos/${event.id}'),
+          onTap: () => context.push('/eventos/${event.id}'),
           child: Container(
             decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(22)),
             clipBehavior: Clip.antiAlias,
@@ -176,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   Row(children: [
                     Expanded(child: Text('${event.remainingPlaces} cupos disponibles', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.muted))),
-                    FilledButton.tonal(onPressed: () => context.go('/eventos/${event.id}'), child: const Text('Ver evento')),
+                    FilledButton.tonal(onPressed: () => context.push('/eventos/${event.id}'), child: const Text('Ver evento')),
                   ]),
                 ]),
               ),
@@ -198,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
               itemBuilder: (context, index) => SizedBox(
                 width: 205,
                 child: InkWell(
-                  onTap: () => context.go('/eventos/${events[index].id}'),
+                  onTap: () => context.push('/eventos/${events[index].id}'),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(18),
                     child: Stack(fit: StackFit.expand, children: [

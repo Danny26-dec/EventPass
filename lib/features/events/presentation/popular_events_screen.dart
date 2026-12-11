@@ -80,7 +80,7 @@ class _EventListCard extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 13),
         child: InkWell(
-          onTap: () => context.go('/eventos/${event.id}'),
+          onTap: () => context.push('/eventos/${event.id}'),
           borderRadius: BorderRadius.circular(18),
           child: Container(
             clipBehavior: Clip.antiAlias,

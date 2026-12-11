@@ -3,9 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/errors/error_message.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../events/data/firestore_event_repository.dart';
 import '../../events/domain/event.dart';
+import '../../media/data/cloudinary_uploader.dart';
+import '../data/demo_events_seeder.dart';
 
 class OrganizerDashboardScreen extends StatefulWidget {
   const OrganizerDashboardScreen({required this.firebaseReady, super.key});
@@ -18,6 +21,35 @@ class OrganizerDashboardScreen extends StatefulWidget {
 class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
   late Future<List<Event>> _events;
   late Future<String?> _role;
+  String? _seedProgress;
+
+  /// Llena Firestore con los eventos de demostración de este organizador.
+  Future<void> _loadDemoEvents() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || _seedProgress != null) return;
+    setState(() => _seedProgress = 'Preparando eventos...');
+    final uploader = CloudinaryUploader();
+    try {
+      final created = await DemoEventsSeeder(events: FirestoreEventRepository(FirebaseFirestore.instance), uploader: uploader).seed(
+        organizerId: user.uid,
+        onProgress: (done, total) {
+          if (mounted) setState(() => _seedProgress = 'Publicando eventos: $done de $total');
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(created == 0 ? 'Los eventos de demostración ya estaban cargados.' : 'Se publicaron $created eventos de demostración.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userMessage(error, fallback: 'No se pudieron cargar los eventos de demostración.'))));
+    } finally {
+      uploader.close();
+      if (mounted) {
+        setState(() {
+          _seedProgress = null;
+          _reload();
+        });
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -42,7 +74,22 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: const Text('Mis eventos'),
+          bottom: _seedProgress == null
+              ? null
+              : PreferredSize(
+                  preferredSize: const Size.fromHeight(40),
+                  child: Column(children: [
+                    Text(_seedProgress!, style: const TextStyle(color: AppColors.muted)),
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(),
+                  ]),
+                ),
           actions: [
+            IconButton(
+              tooltip: 'Cargar eventos de demostración',
+              onPressed: widget.firebaseReady && _seedProgress == null ? _loadDemoEvents : null,
+              icon: const Icon(Icons.auto_awesome),
+            ),
             IconButton(
               tooltip: 'Cerrar sesión',
               onPressed: widget.firebaseReady
@@ -77,7 +124,18 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
                 if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
                 if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
                 final events = snapshot.data ?? [];
-                if (events.isEmpty) return const _SetupMessage(text: 'Todavía no tienes eventos. Crea uno para empezar.');
+                if (events.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Text('Todavía no tienes eventos. Crea uno o carga los de demostración para ver la app completa.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(onPressed: _seedProgress == null ? _loadDemoEvents : null, icon: const Icon(Icons.auto_awesome), label: const Text('Cargar eventos de demostración')),
+                      ]),
+                    ),
+                  );
+                }
                 return ListView.builder(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
                   itemCount: events.length,
@@ -100,7 +158,7 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
       await action();
       if (mounted) setState(_reload);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userMessage(error))));
     }
   }
 }

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/navigation/go_back.dart';
 import '../../../core/errors/error_message.dart';
 import '../../../core/session/current_user.dart';
 import '../../../core/theme/app_theme.dart';
@@ -140,7 +141,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(leading: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back)), title: const Text('Detalle del evento')),
+      appBar: AppBar(leading: IconButton(tooltip: 'Volver', onPressed: () => goBack(context, fallback: '/inicio'), icon: const Icon(Icons.arrow_back)), title: const Text('Detalle del evento')),
       body: FutureBuilder<Event?>(
         future: _eventFuture,
         builder: (context, snapshot) {

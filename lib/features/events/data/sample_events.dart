@@ -1,3 +1,4 @@
+import '../../organizer/data/demo_events.dart';
 import '../domain/event.dart';
 
 /// Visual fixtures used until EventPass's own Firebase project is configured.
@@ -20,7 +21,7 @@ final sampleEvents = <Event>[
     title: 'Noche electrónica',
     category: 'Música',
     description: 'Sets de música electrónica con artistas locales y una puesta de luces envolvente.',
-    imageUrl: 'https://images.unsplash.com/photo-1571266028243-d220c9c3b4a8?auto=format&fit=crop&w=1200&q=85',
+    imageUrl: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=1200&q=85',
     venue: 'Campo Ferial Chuquiago Marka, La Paz',
     startsAt: DateTime(2026, 12, 20, 20),
     capacity: 220,
@@ -41,4 +42,5 @@ final sampleEvents = <Event>[
     latitude: -16.5050,
     longitude: -68.1218,
   ),
+  ...demoEvents(),
 ];

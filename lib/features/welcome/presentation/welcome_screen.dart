@@ -50,7 +50,7 @@ class WelcomeScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     Center(
                       child: TextButton(
-                        onPressed: () => context.go('/ingresar'),
+                        onPressed: () => context.push('/ingresar'),
                         child: const Text('Ya tengo una cuenta · Iniciar sesión'),
                       ),
                     ),

@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/navigation/go_back.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/firebase_auth_repository.dart';
 import 'auth_view_model.dart';
@@ -40,7 +41,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back))),
+        appBar: AppBar(leading: IconButton(tooltip: 'Volver', onPressed: () => goBack(context, fallback: '/ingresar'), icon: const Icon(Icons.arrow_back))),
         body: ListView(padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
           const Icon(Icons.person_add_alt_1, color: AppColors.accent, size: 42),
           const SizedBox(height: 22),
@@ -63,7 +64,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
             if (_viewModel?.errorMessage case final message?) Padding(padding: const EdgeInsets.only(top: 12), child: Text(message, style: const TextStyle(color: Colors.redAccent))),
           ])),
-          TextButton(onPressed: () => context.go('/ingresar'), child: const Text('Ya tengo una cuenta')),
+          TextButton(onPressed: () => goBack(context, fallback: '/ingresar'), child: const Text('Ya tengo una cuenta')),
         ]),
       );
 }
