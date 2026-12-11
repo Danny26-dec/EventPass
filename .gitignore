@@ -1,11 +1,14 @@
 # Miscellaneous
 *.class
 *.lock
+!pubspec.lock
 *.log
 *.pyc
 *.swp
 .buildlog/
 .history
+.idea/
+*.iml
 
 # Flutter repo-specific
 /bin/cache/
@@ -60,6 +63,14 @@ unlinked_spec.ds
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
 *.jks
+
+# Private Firebase and upload configuration
+.env
+.env.*
+!.env.example
+firebase_options.dart
+google-services.json
+GoogleService-Info.plist
 
 # iOS/XCode related
 **/ios/**/*.mode1v3
