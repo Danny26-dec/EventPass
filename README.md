@@ -21,7 +21,7 @@ Aplicación móvil en Flutter para descubrir eventos, consultar su información 
 
 ## Estado del primer avance
 
-Implementado en `feature/daniela`:
+En este avance:
 
 - Proyecto Flutter Android y web con nombre interno `eventpass`.
 - Tema oscuro morado y lima basado en el diseño aprobado; navegación de bienvenida, catálogo, detalle, inicio de sesión y registro en español.
@@ -31,8 +31,6 @@ Implementado en `feature/daniela`:
 - Reserva y cancelación atómicas en Firestore: evita duplicados activos y comprueba cupos dentro de la transacción.
 - Reglas iniciales de Firestore en `firestore.rules`.
 - Contenido visual de muestra claramente rotulado. La autenticación y las reservas se habilitan solo tras conectar el proyecto Firebase de EventPass.
-
-Los módulos de mapa OpenStreetMap, carga Cloudinary, SQLite para favoritos e historial y sincronización de entradas están preparados en `EventPass_Romina.zip`, junto con pruebas e instrucciones de integración. La rama de Romina se mantiene separada para que ella la revise y publique desde su propia cuenta.
 
 ## Requisitos locales
 
@@ -95,7 +93,5 @@ flutter build web --release
 - Ejecutar y revisar la app en emulador/dispositivo, incluidos flujos conectados a Firebase.
 - Proteger las rutas de organizador por rol y probar formularios con un proyecto Firebase propio.
 - Probar reglas y reservas concurrentes con Firebase Emulator Suite.
-- Integrar y revisar el ZIP de Romina en su workspace; Romina deberá realizar sus propias comprobaciones y commits desde su cuenta en `feature/romina`.
+- Completar la integración y validación de los módulos de mapa, fotografías, favoritos e historial.
 - Validar el contrato final entre módulos antes de preparar la entrega definitiva.
-
-No se ha publicado ningún cambio en `main` ni en GitHub.
