@@ -9,9 +9,12 @@ import '../features/auth/presentation/register_screen.dart';
 import '../features/events/presentation/event_detail_screen.dart';
 import '../features/events/presentation/home_screen.dart';
 import '../features/events/presentation/popular_events_screen.dart';
+import '../features/favorites/presentation/favorites_screen.dart';
+import '../features/map/presentation/event_map_screen.dart';
 import '../features/organizer/presentation/organizer_dashboard_screen.dart';
 import '../features/organizer/presentation/organizer_event_form_screen.dart';
 import '../features/organizer/presentation/participants_screen.dart';
+import '../features/tickets/presentation/my_tickets_screen.dart';
 import '../features/welcome/presentation/welcome_screen.dart';
 
 class EventPassApp extends StatelessWidget {
@@ -48,6 +51,9 @@ class EventPassApp extends StatelessWidget {
         path: '/eventos/:id',
         builder: (context, state) => EventDetailScreen(eventId: state.pathParameters['id']!, firebaseReady: firebaseReady),
       ),
+      GoRoute(path: '/mapa', builder: (context, state) => EventMapScreen(firebaseReady: firebaseReady)),
+      GoRoute(path: '/favoritos', builder: (context, state) => FavoritesScreen(firebaseReady: firebaseReady)),
+      GoRoute(path: '/mis-entradas', builder: (context, state) => MyTicketsScreen(firebaseReady: firebaseReady)),
       GoRoute(path: '/ingresar', builder: (context, state) => LoginScreen(firebaseReady: firebaseReady)),
       GoRoute(path: '/registro', builder: (context, state) => RegisterScreen(firebaseReady: firebaseReady)),
     ],

@@ -3,7 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/errors/error_message.dart';
+import '../../../core/session/current_user.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../favorites/data/eventpass_database.dart';
+import '../../favorites/data/favorite_events_repository.dart';
+import '../../tickets/data/digital_tickets_repository.dart';
+import '../../tickets/data/ticket_sync_service.dart';
 import '../data/firestore_event_repository.dart';
 import '../data/sample_events.dart';
 import '../domain/event.dart';
@@ -21,12 +27,63 @@ class EventDetailScreen extends StatefulWidget {
 class _EventDetailScreenState extends State<EventDetailScreen> {
   bool _isReserving = false;
   bool _isReserved = false;
+  bool _isFavorite = false;
+  final _favorites = FavoriteEventsRepository(EventPassDatabase.instance);
+  // Se crea una sola vez para no volver a pedir el evento en cada setState.
+  late final Future<Event?> _eventFuture = widget.firebaseReady
+      ? FirestoreEventRepository(FirebaseFirestore.instance).fetchById(widget.eventId)
+      : Future.value(sampleEvents.where((event) => event.id == widget.eventId).firstOrNull);
 
   @override
   void initState() {
     super.initState();
     _refreshReservation();
+    _refreshFavorite();
   }
+
+  Future<void> _refreshFavorite() async {
+    final userId = currentUserId(firebaseReady: widget.firebaseReady);
+    if (userId == null) return;
+    try {
+      final saved = await _favorites.contains(userId: userId, eventId: widget.eventId);
+      if (mounted) setState(() => _isFavorite = saved);
+    } catch (_) {
+      // Si SQLite falla, el detalle sigue visible y el corazón queda vacío.
+    }
+  }
+
+  Future<void> _toggleFavorite(Event event) async {
+    final userId = currentUserId(firebaseReady: widget.firebaseReady);
+    if (userId == null) {
+      _showMessage('Inicia sesión para guardar favoritos.');
+      return;
+    }
+    try {
+      if (_isFavorite) {
+        await _favorites.remove(userId: userId, eventId: event.id);
+      } else {
+        await _favorites.save(FavoriteEventRecord.fromEvent(event, userId: userId));
+      }
+      if (!mounted) return;
+      setState(() => _isFavorite = !_isFavorite);
+      _showMessage(_isFavorite ? 'Guardado en tus favoritos.' : 'Quitado de tus favoritos.');
+    } catch (error) {
+      if (mounted) _showMessage(userMessage(error, fallback: 'No se pudo actualizar tus favoritos.'));
+    }
+  }
+
+  /// Copia la reserva de Firestore a la base local para mostrar la entrada
+  /// digital y el historial. Si falla, la reserva sigue siendo válida.
+  Future<void> _syncTicket(String userId) async {
+    try {
+      await TicketSyncService(firestore: FirebaseFirestore.instance, tickets: DigitalTicketsRepository(EventPassDatabase.instance))
+          .syncReservation(eventId: widget.eventId, userId: userId);
+    } catch (_) {
+      if (mounted) _showMessage('Tu reserva está hecha, pero la entrada se actualizará cuando vuelvas a tener conexión.');
+    }
+  }
+
+  void _showMessage(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _refreshReservation() async {
     if (!widget.firebaseReady) return;
@@ -52,10 +109,11 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       await FirestoreReservationService(FirebaseFirestore.instance).reserve(eventId: widget.eventId, userId: user.uid);
       if (mounted) {
         setState(() => _isReserved = true);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('¡Tu entrada gratuita quedó reservada!')));
+        _showMessage('¡Tu entrada gratuita quedó reservada!');
       }
+      await _syncTicket(user.uid);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) _showMessage(userMessage(error, fallback: 'No se pudo reservar. Revisa tu conexión e intenta de nuevo.'));
     } finally {
       if (mounted) setState(() => _isReserving = false);
     }
@@ -69,10 +127,11 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       await FirestoreReservationService(FirebaseFirestore.instance).cancel(eventId: widget.eventId, userId: user.uid);
       if (mounted) {
         setState(() => _isReserved = false);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Se canceló tu reserva.')));
+        _showMessage('Se canceló tu reserva.');
       }
+      await _syncTicket(user.uid);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) _showMessage(userMessage(error, fallback: 'No se pudo cancelar. Revisa tu conexión e intenta de nuevo.'));
     } finally {
       if (mounted) setState(() => _isReserving = false);
     }
@@ -80,13 +139,10 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final eventFuture = widget.firebaseReady
-        ? FirestoreEventRepository(FirebaseFirestore.instance).fetchById(widget.eventId)
-        : Future.value(sampleEvents.where((event) => event.id == widget.eventId).firstOrNull);
     return Scaffold(
       appBar: AppBar(leading: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back)), title: const Text('Detalle del evento')),
       body: FutureBuilder<Event?>(
-        future: eventFuture,
+        future: _eventFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
           final event = snapshot.data;
@@ -101,7 +157,14 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
               const SizedBox(height: 22),
               Text(event.category.toUpperCase(), style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
               const SizedBox(height: 8),
-              Text(event.title, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(event.title, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
+                IconButton(
+                  tooltip: _isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos',
+                  onPressed: () => _toggleFavorite(event),
+                  icon: Icon(_isFavorite ? Icons.favorite : Icons.favorite_border, color: AppColors.accent),
+                ),
+              ]),
               const SizedBox(height: 16),
               _DetailLine(icon: Icons.calendar_month_outlined, text: '${event.startsAt.day}/${event.startsAt.month}/${event.startsAt.year} · ${event.startsAt.hour.toString().padLeft(2, '0')}:${event.startsAt.minute.toString().padLeft(2, '0')}'),
               _DetailLine(icon: Icons.location_on_outlined, text: event.venue),
@@ -120,6 +183,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                   child: _isReserving ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(_isReserved ? 'Cancelar mi reserva' : 'Reservar entrada'),
                 ),
               ),
+              if (_isReserved)
+                Center(child: TextButton.icon(onPressed: () => context.push('/mis-entradas'), icon: const Icon(Icons.qr_code), label: const Text('Ver mi entrada digital'))),
             ],
           );
         },
