@@ -68,6 +68,7 @@ unlinked_spec.ds
 .env
 .env.*
 !.env.example
+firebase.local.json
 firebase_options.dart
 google-services.json
 GoogleService-Info.plist

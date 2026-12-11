@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   testWidgets('explora la pantalla de bienvenida y el catálogo de muestra', (tester) async {
     await tester.pumpWidget(EventPassApp(firebaseReady: false));
+    await tester.pumpAndSettle();
     expect(find.text('Tu próximo plan\nempieza aquí'), findsOneWidget);
 
     await tester.tap(find.text('Explorar eventos'));

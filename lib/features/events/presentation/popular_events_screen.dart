@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../data/sample_events.dart';
+import '../data/firestore_event_repository.dart';
 import '../domain/event.dart';
 
 class PopularEventsScreen extends StatefulWidget {
-  const PopularEventsScreen({super.key});
+  const PopularEventsScreen({required this.firebaseReady, super.key});
+  final bool firebaseReady;
 
   @override
   State<PopularEventsScreen> createState() => _PopularEventsScreenState();
@@ -15,15 +18,16 @@ class PopularEventsScreen extends StatefulWidget {
 class _PopularEventsScreenState extends State<PopularEventsScreen> {
   String _category = 'Todo';
   String _query = '';
+  late Future<List<Event>> _events;
+
+  @override
+  void initState() {
+    super.initState();
+    _events = widget.firebaseReady ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished() : Future.value(sampleEvents);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final visibleEvents = sampleEvents.where((event) {
-      final matchesCategory = _category == 'Todo' || event.category == _category;
-      final matchesSearch = event.title.toLowerCase().contains(_query.toLowerCase()) || event.venue.toLowerCase().contains(_query.toLowerCase());
-      return matchesCategory && matchesSearch;
-    }).toList();
-
     return Scaffold(
       appBar: AppBar(title: const Text('Eventos')),
       body: ListView(
@@ -47,10 +51,21 @@ class _PopularEventsScreenState extends State<PopularEventsScreen> {
             ]),
           ),
           const SizedBox(height: 18),
-          if (visibleEvents.isEmpty) const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text('No hay eventos que coincidan.', style: TextStyle(color: AppColors.muted)))),
-          for (final event in visibleEvents) _EventListCard(event: event),
-          const SizedBox(height: 14),
-          const Text('Contenido de ejemplo hasta configurar Firebase.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          if (!widget.firebaseReady) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Catálogo de muestra', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 12))),
+          FutureBuilder<List<Event>>(
+            future: _events,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) return const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: CircularProgressIndicator()));
+              if (snapshot.hasError) return Center(child: TextButton(onPressed: () => setState(() => _events = FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished()), child: const Text('No se pudieron cargar los eventos · Reintentar')));
+              final visibleEvents = (snapshot.data ?? []).where((event) {
+                final matchesCategory = _category == 'Todo' || event.category == _category;
+                final matchesSearch = event.title.toLowerCase().contains(_query.toLowerCase()) || event.venue.toLowerCase().contains(_query.toLowerCase());
+                return matchesCategory && matchesSearch;
+              }).toList();
+              if (visibleEvents.isEmpty) return const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text('No hay eventos que coincidan.', style: TextStyle(color: AppColors.muted))));
+              return Column(children: [for (final event in visibleEvents) _EventListCard(event: event)]);
+            },
+          ),
         ],
       ),
     );

@@ -20,6 +20,25 @@ class EventDetailScreen extends StatefulWidget {
 
 class _EventDetailScreenState extends State<EventDetailScreen> {
   bool _isReserving = false;
+  bool _isReserved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshReservation();
+  }
+
+  Future<void> _refreshReservation() async {
+    if (!widget.firebaseReady) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final status = await FirestoreReservationService(FirebaseFirestore.instance).statusFor(eventId: widget.eventId, userId: user.uid);
+      if (mounted) setState(() => _isReserved = status == 'reserved');
+    } catch (_) {
+      // The event details remain readable if reservation status is unavailable.
+    }
+  }
 
   Future<void> _reserve() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -31,7 +50,27 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     setState(() => _isReserving = true);
     try {
       await FirestoreReservationService(FirebaseFirestore.instance).reserve(eventId: widget.eventId, userId: user.uid);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('¡Tu entrada gratuita quedó reservada!')));
+      if (mounted) {
+        setState(() => _isReserved = true);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('¡Tu entrada gratuita quedó reservada!')));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _isReserving = false);
+    }
+  }
+
+  Future<void> _cancelReservation() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    setState(() => _isReserving = true);
+    try {
+      await FirestoreReservationService(FirebaseFirestore.instance).cancel(eventId: widget.eventId, userId: user.uid);
+      if (mounted) {
+        setState(() => _isReserved = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Se canceló tu reserva.')));
+      }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     } finally {
@@ -77,8 +116,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: !widget.firebaseReady || _isReserving ? null : _reserve,
-                  child: _isReserving ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Reservar entrada'),
+                  onPressed: !widget.firebaseReady || _isReserving ? null : _isReserved ? _cancelReservation : _reserve,
+                  child: _isReserving ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(_isReserved ? 'Cancelar mi reserva' : 'Reservar entrada'),
                 ),
               ),
             ],

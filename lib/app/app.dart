@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
@@ -7,6 +9,9 @@ import '../features/auth/presentation/register_screen.dart';
 import '../features/events/presentation/event_detail_screen.dart';
 import '../features/events/presentation/home_screen.dart';
 import '../features/events/presentation/popular_events_screen.dart';
+import '../features/organizer/presentation/organizer_dashboard_screen.dart';
+import '../features/organizer/presentation/organizer_event_form_screen.dart';
+import '../features/organizer/presentation/participants_screen.dart';
 import '../features/welcome/presentation/welcome_screen.dart';
 
 class EventPassApp extends StatelessWidget {
@@ -16,10 +21,29 @@ class EventPassApp extends StatelessWidget {
 
   late final GoRouter _router = GoRouter(
     initialLocation: '/',
+    redirect: (context, state) async {
+      if (!state.matchedLocation.startsWith('/organizador')) return null;
+      if (!firebaseReady) return '/ingresar';
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return '/ingresar';
+      final profile = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      if (profile.data()?['role'] != 'organizer') return '/inicio';
+      return null;
+    },
     routes: [
       GoRoute(path: '/', builder: (context, state) => const WelcomeScreen()),
       GoRoute(path: '/inicio', builder: (context, state) => HomeScreen(firebaseReady: firebaseReady)),
-      GoRoute(path: '/eventos', builder: (context, state) => const PopularEventsScreen()),
+      GoRoute(path: '/eventos', builder: (context, state) => PopularEventsScreen(firebaseReady: firebaseReady)),
+      GoRoute(path: '/organizador', builder: (context, state) => OrganizerDashboardScreen(firebaseReady: firebaseReady)),
+      GoRoute(path: '/organizador/eventos/nuevo', builder: (context, state) => OrganizerEventFormScreen(firebaseReady: firebaseReady)),
+      GoRoute(
+        path: '/organizador/eventos/:id/editar',
+        builder: (context, state) => OrganizerEventFormScreen(firebaseReady: firebaseReady, eventId: state.pathParameters['id']),
+      ),
+      GoRoute(
+        path: '/organizador/eventos/:id/participantes',
+        builder: (context, state) => ParticipantsScreen(eventId: state.pathParameters['id']!, firebaseReady: firebaseReady),
+      ),
       GoRoute(
         path: '/eventos/:id',
         builder: (context, state) => EventDetailScreen(eventId: state.pathParameters['id']!, firebaseReady: firebaseReady),

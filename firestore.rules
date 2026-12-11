@@ -7,10 +7,22 @@ service cloud.firestore {
       return /databases/$(database)/documents/events/$(eventId)/reservations/$(userId);
     }
 
+    match /users/{userId} {
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == 'participant'
+        && request.resource.data.keys().hasOnly(['email', 'role', 'createdAt']);
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'displayName']);
+      allow delete: if false;
+    }
+
     match /events/{eventId} {
       allow read: if resource.data.status == 'published' || isOrganizer();
       allow create: if signedIn()
         && request.resource.data.organizerId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'organizer'
         && request.resource.data.capacity is int
         && request.resource.data.capacity > 0
         && request.resource.data.reservedCount == 0
@@ -22,8 +34,11 @@ service cloud.firestore {
           'capacity', 'latitude', 'longitude', 'status'
         ])
         && request.resource.data.capacity >= resource.data.reservedCount
+        && request.resource.data.status in ['draft', 'published', 'cancelled']
         || signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
           && request.resource.data.reservedCount == resource.data.reservedCount + 1
+          && resource.data.status == 'published'
+          && request.resource.data.reservedCount <= resource.data.capacity
           && existsAfter(reservationPath(eventId, request.auth.uid))
           && getAfter(reservationPath(eventId, request.auth.uid)).data.status == 'reserved'
           && getAfter(reservationPath(eventId, request.auth.uid)).data.userId == request.auth.uid
@@ -43,6 +58,12 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
             == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount + 1;
         allow update: if signedIn() && request.auth.uid == userId
+          && resource.data.status == 'cancelled'
+          && request.resource.data.status == 'reserved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'eventId', 'status', 'reservedAt'])
+          && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
+            == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount + 1
+          || signedIn() && request.auth.uid == userId
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])

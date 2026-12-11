@@ -26,11 +26,13 @@ Implementado en `feature/daniela`:
 - Proyecto Flutter Android y web con nombre interno `eventpass`.
 - Tema oscuro morado y lima basado en el diseño aprobado; navegación de bienvenida, catálogo, detalle, inicio de sesión y registro en español.
 - Modelo `Event`, manejo de errores, repositorio Firebase Auth y consulta/creación/publicación de eventos en Firestore.
+- Registro con perfil inicial `participant`, inicio y cierre de sesión.
+- Panel `organizer`: formularios validados para crear y editar, publicación y cancelación de eventos y consulta de participantes inscritos.
 - Reserva y cancelación atómicas en Firestore: evita duplicados activos y comprueba cupos dentro de la transacción.
 - Reglas iniciales de Firestore en `firestore.rules`.
 - Contenido visual de muestra claramente rotulado. La autenticación y las reservas se habilitan solo tras conectar el proyecto Firebase de EventPass.
 
-La rama de Romina se prepara por separado desde esta versión base. Sus módulos de mapas, Cloudinary, SQLite, favoritos e historial se entregarán en `EventPass_Romina.zip` con instrucciones de integración.
+Los módulos de mapa OpenStreetMap, carga Cloudinary, SQLite para favoritos e historial y sincronización de entradas están preparados en `EventPass_Romina.zip`, junto con pruebas e instrucciones de integración. La rama de Romina se mantiene separada para que ella la revise y publique desde su propia cuenta.
 
 ## Requisitos locales
 
@@ -74,7 +76,7 @@ flutter run --dart-define-from-file=firebase.local.json
 
 ## Esquema inicial de Firestore
 
-`events/{eventId}`: `title`, `category`, `description`, `imageUrl`, `venue`, `startsAt`, `capacity`, `reservedCount`, `latitude`, `longitude`, `organizerId` y `status` (`draft` o `published`).
+`events/{eventId}`: `title`, `category`, `description`, `imageUrl`, `venue`, `startsAt`, `capacity`, `reservedCount`, `latitude`, `longitude`, `organizerId` y `status` (`draft`, `published` o `cancelled`).
 
 `events/{eventId}/reservations/{userId}`: `userId`, `eventId`, `status`, `reservedAt` y, al cancelar, `cancelledAt`. La reserva usa el UID como identificador para impedir duplicados.
 
@@ -91,9 +93,9 @@ flutter build web --release
 ## Trabajo restante
 
 - Ejecutar y revisar la app en emulador/dispositivo, incluidos flujos conectados a Firebase.
-- Completar formularios y controles de publicación/edición de organizador, consultas de participantes y protección de rutas por rol.
+- Proteger las rutas de organizador por rol y probar formularios con un proyecto Firebase propio.
 - Probar reglas y reservas concurrentes con Firebase Emulator Suite.
-- Integrar y revisar el ZIP de Romina en un workspace separado; Romina deberá realizar sus propias comprobaciones y commits desde su cuenta en `feature/romina`.
+- Integrar y revisar el ZIP de Romina en su workspace; Romina deberá realizar sus propias comprobaciones y commits desde su cuenta en `feature/romina`.
 - Validar el contrato final entre módulos antes de preparar la entrega definitiva.
 
 No se ha publicado ningún cambio en `main` ni en GitHub.

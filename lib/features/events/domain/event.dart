@@ -9,6 +9,7 @@ class Event {
     required this.startsAt,
     required this.capacity,
     required this.reservedCount,
+    this.status = 'published',
     this.latitude,
     this.longitude,
   });
@@ -22,6 +23,7 @@ class Event {
   final DateTime startsAt;
   final int capacity;
   final int reservedCount;
+  final String status;
   final double? latitude;
   final double? longitude;
 
@@ -37,6 +39,7 @@ class Event {
         startsAt: DateTime.tryParse(data['startsAt'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
         capacity: (data['capacity'] as num?)?.toInt() ?? 0,
         reservedCount: (data['reservedCount'] as num?)?.toInt() ?? 0,
+        status: data['status'] as String? ?? 'published',
         latitude: (data['latitude'] as num?)?.toDouble(),
         longitude: (data['longitude'] as num?)?.toDouble(),
       );
@@ -50,6 +53,7 @@ class Event {
         'startsAt': startsAt.toIso8601String(),
         'capacity': capacity,
         'reservedCount': reservedCount,
+        'status': status,
         'latitude': latitude,
         'longitude': longitude,
       };

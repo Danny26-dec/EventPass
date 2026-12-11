@@ -51,4 +51,9 @@ class FirestoreReservationService {
       transaction.update(reservationRef, {'status': 'cancelled', 'cancelledAt': FieldValue.serverTimestamp()});
     });
   }
+
+  Future<String?> statusFor({required String eventId, required String userId}) async {
+    final snapshot = await _firestore.collection('events').doc(eventId).collection('reservations').doc(userId).get();
+    return snapshot.data()?['status'] as String?;
+  }
 }

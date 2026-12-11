@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../domain/auth_repository.dart';
@@ -20,9 +21,18 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<void> register({required String email, required String password}) async {
     try {
-      await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+      final credential = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+      final user = credential.user;
+      if (user == null) throw const AppException('Firebase no devolvió la cuenta creada.');
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'email': user.email,
+        'role': 'participant',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
     } on FirebaseAuthException catch (error) {
       throw AppException(_messageFor(error.code), cause: error);
+    } on FirebaseException catch (error) {
+      throw AppException('La cuenta se creó, pero no pudimos guardar el perfil. Vuelve a iniciar sesión.', cause: error);
     }
   }
 

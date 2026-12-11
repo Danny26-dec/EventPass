@@ -87,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Text('La Paz, Bolivia', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
             ]),
           ),
-          IconButton(onPressed: () => context.go('/ingresar'), icon: const Icon(Icons.account_circle_outlined, size: 28)),
+          IconButton(onPressed: () => context.go('/organizador'), icon: const Icon(Icons.account_circle_outlined, size: 28), tooltip: 'Mi cuenta'),
         ],
       );
 

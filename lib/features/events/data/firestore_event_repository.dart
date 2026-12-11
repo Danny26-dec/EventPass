@@ -22,9 +22,28 @@ class FirestoreEventRepository {
 
   Future<void> save(Event event) async {
     try {
-      await _events.doc(event.id).set(event.toMap(), SetOptions(merge: true));
+      await _events.doc(event.id).update({
+        'title': event.title,
+        'category': event.category,
+        'description': event.description,
+        'imageUrl': event.imageUrl,
+        'venue': event.venue,
+        'startsAt': event.startsAt.toIso8601String(),
+        'capacity': event.capacity,
+        'latitude': event.latitude,
+        'longitude': event.longitude,
+      });
     } on FirebaseException catch (error) {
       throw AppException('No se pudo guardar el evento.', cause: error);
+    }
+  }
+
+  Future<List<Event>> fetchOwned(String organizerId) async {
+    try {
+      final snapshot = await _events.where('organizerId', isEqualTo: organizerId).get();
+      return snapshot.docs.map((document) => Event.fromMap(document.id, document.data())).toList();
+    } on FirebaseException catch (error) {
+      throw AppException('No se pudieron cargar tus eventos.', cause: error);
     }
   }
 
@@ -46,6 +65,22 @@ class FirestoreEventRepository {
       await _events.doc(eventId).update({'status': published ? 'published' : 'draft'});
     } on FirebaseException catch (error) {
       throw AppException('No se pudo cambiar la publicación del evento.', cause: error);
+    }
+  }
+
+  Future<void> cancelEvent(String eventId) async {
+    try {
+      await _events.doc(eventId).update({'status': 'cancelled'});
+    } on FirebaseException catch (error) {
+      throw AppException('No se pudo cancelar el evento.', cause: error);
+    }
+  }
+
+  Future<void> deleteDraftOrEmptyEvent(String eventId) async {
+    try {
+      await _events.doc(eventId).delete();
+    } on FirebaseException catch (error) {
+      throw AppException('No se pudo eliminar el evento.', cause: error);
     }
   }
 
