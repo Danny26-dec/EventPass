@@ -1,0 +1,38 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../core/errors/app_exception.dart';
+import '../domain/auth_repository.dart';
+
+class AuthViewModel extends ChangeNotifier {
+  AuthViewModel(this._repository);
+
+  final AuthRepository _repository;
+  bool isLoading = false;
+  String? errorMessage;
+
+  Future<bool> signIn(String email, String password) => _run(
+        () => _repository.signIn(email: email, password: password),
+      );
+
+  Future<bool> register(String email, String password) => _run(
+        () => _repository.register(email: email, password: password),
+      );
+
+  Future<bool> _run(Future<void> Function() action) async {
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await action();
+      return true;
+    } on AppException catch (error) {
+      errorMessage = error.message;
+    } catch (_) {
+      errorMessage = 'Ocurrió un error. Inténtalo de nuevo.';
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+    return false;
+  }
+}
