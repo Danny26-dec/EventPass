@@ -16,13 +16,29 @@ abstract final class AppTheme {
         useMaterial3: true,
         brightness: Brightness.dark,
         scaffoldBackgroundColor: AppColors.background,
+        // Se definen todos los colores "on..." (texto e íconos encima de cada
+        // color). Si faltan, Flutter usa negro y no se lee sobre el morado.
         colorScheme: const ColorScheme.dark(
           primary: AppColors.accent,
           onPrimary: AppColors.background,
+          primaryContainer: AppColors.card,
+          onPrimaryContainer: AppColors.text,
           secondary: AppColors.elevated,
+          onSecondary: AppColors.text,
+          secondaryContainer: AppColors.elevated,
+          onSecondaryContainer: AppColors.text,
+          tertiary: AppColors.accent,
+          onTertiary: AppColors.background,
           surface: AppColors.elevated,
           onSurface: AppColors.text,
+          onSurfaceVariant: AppColors.muted,
+          surfaceContainerHighest: AppColors.card,
+          outline: AppColors.border,
+          outlineVariant: AppColors.border,
+          inverseSurface: AppColors.text,
+          onInverseSurface: AppColors.background,
           error: Color(0xFFFF7777),
+          onError: AppColors.background,
         ),
         fontFamily: 'Roboto',
         // Tamaños base más grandes para que la app se lea bien en el teléfono.
@@ -41,6 +57,15 @@ abstract final class AppTheme {
         listTileTheme: const ListTileThemeData(
           titleTextStyle: TextStyle(fontSize: 17, color: AppColors.text),
           subtitleTextStyle: TextStyle(fontSize: 15, color: AppColors.muted),
+        ),
+        // Botón desactivado: se nota que no se puede usar, pero el texto se lee.
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: AppColors.card,
+            disabledForegroundColor: AppColors.muted,
+            textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            minimumSize: const Size(48, 48),
+          ),
         ),
         snackBarTheme: const SnackBarThemeData(
           backgroundColor: AppColors.card,
