@@ -51,7 +51,7 @@ class _PopularEventsScreenState extends State<PopularEventsScreen> {
             ]),
           ),
           const SizedBox(height: 18),
-          if (!widget.firebaseReady) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Catálogo de muestra', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 12))),
+          if (!widget.firebaseReady) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Catálogo de muestra', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 14.5))),
           FutureBuilder<List<Event>>(
             future: _events,
             builder: (context, snapshot) {
@@ -91,13 +91,13 @@ class _EventListCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(13),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(event.category.toUpperCase(), style: const TextStyle(color: AppColors.accent, fontSize: 10, fontWeight: FontWeight.w800)),
+                    Text(event.category.toUpperCase(), style: const TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 5),
                     Text(event.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 5),
-                    Text(event.venue, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    Text(event.venue, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 14.5)),
                     const SizedBox(height: 7),
-                    const Text('Entrada gratuita', style: TextStyle(color: AppColors.accent, fontSize: 12)),
+                    const Text('Entrada gratuita', style: TextStyle(color: AppColors.accent, fontSize: 14.5)),
                   ]),
                 ),
               ),

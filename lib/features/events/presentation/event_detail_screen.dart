@@ -173,7 +173,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
               Text(event.description, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppColors.muted, height: 1.5)),
               if (!widget.firebaseReady) ...[
                 const SizedBox(height: 18),
-                const Text('Evento de ejemplo · La reserva se habilitará al configurar Firebase.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                const Text('Evento de ejemplo · La reserva se habilitará al configurar Firebase.', style: TextStyle(color: AppColors.muted, fontSize: 14.5)),
               ],
               const SizedBox(height: 24),
               SizedBox(

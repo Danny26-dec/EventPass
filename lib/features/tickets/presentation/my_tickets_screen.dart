@@ -67,7 +67,7 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
               if (result.offline)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
-                  child: Text('Sin conexión: se muestran los datos guardados en el teléfono.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                  child: Text('Sin conexión: se muestran los datos guardados en el teléfono.', style: TextStyle(color: AppColors.muted, fontSize: 14.5)),
                 ),
               for (final ticket in result.tickets) Padding(padding: const EdgeInsets.only(bottom: 14), child: DigitalTicketCard(ticket: ticket)),
             ]),

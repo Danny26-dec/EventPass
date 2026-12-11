@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Row(children: [
           Icon(Icons.info_outline, color: AppColors.accent, size: 18),
           SizedBox(width: 9),
-          Expanded(child: Text('Vista de muestra · conecta Firebase para cargar el catálogo real.', style: TextStyle(color: AppColors.muted, fontSize: 12))),
+          Expanded(child: Text('Vista de muestra · conecta Firebase para cargar el catálogo real.', style: TextStyle(color: AppColors.muted, fontSize: 14.5))),
         ]),
       );
 
