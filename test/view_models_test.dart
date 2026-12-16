@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:eventpass/features/events/domain/event.dart';
 import 'package:eventpass/features/events/presentation/event_detail_view_model.dart';
 import 'package:eventpass/features/events/presentation/event_list_view_model.dart';
@@ -262,17 +263,23 @@ void main() {
   group('ParticipantsViewModel', () {
     test('lista a los inscritos', () async {
       final viewModel = ParticipantsViewModel(
-        loadParticipants: () async => [
-          Participant(userId: 'u1', reservedAt: DateTime(2026, 12, 1)),
+        loadReservations: () async => [
+          {
+            'userId': 'u1',
+            'reservedAt': Timestamp.fromDate(DateTime(2026, 12, 1)),
+          },
+          {'userId': 'u2'},
         ],
       );
       await viewModel.load();
-      expect(viewModel.participants.single.userId, 'u1');
+      expect(viewModel.participants.map((p) => p.userId), ['u1', 'u2']);
+      expect(viewModel.participants.first.reservedAt, DateTime(2026, 12, 1));
+      expect(viewModel.participants.last.reservedAt, isNull);
     });
 
     test('muestra un mensaje claro si falla', () async {
       final viewModel = ParticipantsViewModel(
-        loadParticipants: () async => throw Exception('permiso denegado'),
+        loadReservations: () async => throw Exception('permiso denegado'),
       );
       await viewModel.load();
       expect(
