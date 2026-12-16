@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_button.dart';
@@ -386,6 +388,12 @@ class _OrganizerEventFormScreenState extends State<OrganizerEventFormScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _pickLocationOnMap,
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Elegir ubicación en el mapa'),
+                  ),
                   if (existing != null) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -418,4 +426,69 @@ class _OrganizerEventFormScreenState extends State<OrganizerEventFormScreen> {
 
   String _dateLabel(DateTime date) =>
       '${date.day}/${date.month}/${date.year} · ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pickLocationOnMap() async {
+    final initialLat = double.tryParse(_latitude.text.trim()) ?? -16.5;
+    final initialLng = double.tryParse(_longitude.text.trim()) ?? -68.15;
+    var selected = LatLng(initialLat, initialLng);
+    final confirmed = await showDialog<LatLng>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Toca el mapa para elegir ubicación'),
+          content: SizedBox(
+            width: 360,
+            height: 320,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: FlutterMap(
+                options: MapOptions(
+                  initialCenter: selected,
+                  initialZoom: 13,
+                  onTap: (_, point) => setDialogState(() => selected = point),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'edu.eventpass.eventpass',
+                  ),
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: selected,
+                        width: 44,
+                        height: 44,
+                        child: const Icon(
+                          Icons.location_on,
+                          color: AppColors.accent,
+                          size: 40,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SimpleAttributionWidget(
+                    source: Text('© OpenStreetMap contributors'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, selected),
+              child: const Text('Usar esta ubicación'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == null || !mounted) return;
+    _latitude.text = confirmed.latitude.toStringAsFixed(6);
+    _longitude.text = confirmed.longitude.toStringAsFixed(6);
+  }
 }

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/session/current_user.dart';
@@ -196,7 +197,35 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (event.latitude != null && event.longitude != null)
+                      OutlinedButton.icon(
+                        onPressed: () => context.push('/mapa'),
+                        icon: const Icon(Icons.map_outlined),
+                        label: const Text('Ver en el mapa'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(
+                            text:
+                                '${event.title} · ${event.venue} · ${event.startsAt.day}/${event.startsAt.month}/${event.startsAt.year}',
+                          ),
+                        );
+                        if (mounted) {
+                          _showMessage('Información del evento copiada.');
+                        }
+                      },
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Compartir'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
