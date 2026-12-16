@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/account_access_gate.dart';
+import '../core/session/account_role.dart';
 import '../features/admin/presentation/admin_screen.dart';
 import '../core/theme/app_theme.dart';
 import '../core/navigation/app_route_observer.dart';
@@ -36,22 +37,23 @@ class EventPassApp extends StatelessWidget {
           : state.matchedLocation.startsWith('/organizador')
           ? 'organizer'
           : null;
-      if (requiredRole == null) return null;
-      if (!firebaseReady) return '/ingresar';
+      if (!firebaseReady) return requiredRole == null ? null : '/ingresar';
       final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return '/ingresar';
+      if (user == null) return requiredRole == null ? null : '/ingresar';
       try {
         final profile = await FirebaseFirestore.instance
             .collection('users')
             .doc(user.uid)
             .get();
-        if (profile.data()?['role'] != requiredRole ||
-            profile.data()?['blocked'] == true) {
-          return '/perfil';
+        final role = effectiveRole(profile.data());
+        if (role == 'admin' &&
+            !['/admin', '/perfil'].contains(state.matchedLocation)) {
+          return '/admin';
         }
+        if (requiredRole != null && role != requiredRole) return '/perfil';
         return null;
       } on FirebaseException {
-        return '/perfil';
+        return requiredRole == null ? null : '/perfil';
       }
     },
     routes: [
@@ -145,7 +147,8 @@ class EventPassApp extends StatelessWidget {
     theme: AppTheme.dark,
     routerConfig: _router,
     builder: firebaseReady
-        ? (context, child) => AccountAccessGate(child: child!)
+        ? (context, child) =>
+              AccountAccessGate(onRoleChanged: _router.refresh, child: child!)
         : null,
   );
 }

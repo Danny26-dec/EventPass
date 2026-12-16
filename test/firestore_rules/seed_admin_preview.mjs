@@ -2,10 +2,14 @@ import { randomBytes } from 'node:crypto';
 
 // Datos desechables para la revisión manual del panel. Solo loopback.
 const project = 'demo-eventpass';
-const root = 'http://127.0.0.1:8080/v1/projects/' + project + '/databases/(default)/documents/';
+const authPort = Number(process.env.EVENTPASS_AUTH_PORT ?? 9099);
+const firestorePort = Number(process.env.EVENTPASS_FIRESTORE_PORT ?? 8080);
+const root = 'http://127.0.0.1:' + firestorePort + '/v1/projects/' + project + '/databases/(default)/documents/';
 const password = randomBytes(18).toString('base64url');
 const accounts = [
-  ['admin', 'admin', 'Administrador de revisión'],
+  ['admin', 'participant', 'Propietaria de revisión', 'owner'],
+  ['principal', 'participant', 'Administradora principal de revisión', 'lead'],
+  ['moderador', 'participant', 'Administrador normal de revisión', 'normal'],
   ['organizador', 'organizer', 'Organizador de revisión'],
   ['participante', 'participant', 'Participante de revisión'],
 ];
@@ -29,19 +33,19 @@ async function document(path, data) {
 }
 
 const ids = {};
-for (const [name, role, displayName] of accounts) {
+for (const [name, role, displayName, adminLevel] of accounts) {
   const email = name + '@eventpass.test';
-  const user = await request('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', {
+  const user = await request('http://127.0.0.1:' + authPort + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password, returnSecureToken: true }),
   });
-  ids[role] = user.localId;
+  ids[adminLevel ?? role] = user.localId;
   await document('users/' + user.localId, {
-    email, role, displayName, ...(role === 'admin' ? { previousRole: 'participant' } : {}),
+    email, role, displayName, ...(adminLevel ? { adminLevel } : {}),
   });
 }
-await document('adminConfig/access', { count: 1 });
+await document('adminConfig/access', { count: 3, ownerUid: ids.owner, leadUid: ids.lead });
 await document('events/revision-local', {
   title: 'Encuentro de revisión local', category: 'Música', venue: 'La Paz',
   description: 'Evento desechable en Firebase Emulator Suite.', status: 'published',
@@ -51,6 +55,6 @@ await document('events/revision-local', {
 await document('events/revision-local/reservations/' + ids.participant, {
   userId: ids.participant, eventId: 'revision-local', status: 'reserved',
 });
-console.log('Datos preparados en demo-eventpass en localhost. Cuenta administrativa: admin@eventpass.test');
+console.log('Datos preparados en demo-eventpass en localhost. Cuentas: admin@eventpass.test, principal@eventpass.test, moderador@eventpass.test, organizador@eventpass.test, participante@eventpass.test');
 
 console.log('Contraseña temporal para los emuladores locales:', password);

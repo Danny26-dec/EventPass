@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/session/account_role.dart';
 import '../domain/account_profile.dart';
 
 class FirestoreProfileRepository {
@@ -23,7 +24,7 @@ class FirestoreProfileRepository {
       final data = profileDocument.data()!;
       return AccountProfile(
         email: user.email ?? data['email'] as String? ?? '',
-        role: data['role'] as String? ?? '',
+        role: effectiveRole(data) ?? '',
         displayName: user.displayName ?? data['displayName'] as String?,
       );
     } on FirebaseException catch (error) {
@@ -38,7 +39,17 @@ class FirestoreProfileRepository {
           .collection('users')
           .doc(userId)
           .get();
-      return profileDocument.data()?['role'] as String?;
+      return effectiveRole(profileDocument.data());
+    } on FirebaseException catch (error) {
+      throw AppException(_messageFor(error.code), cause: error);
+    }
+  }
+
+  Future<String> switchRole(User user, String role) async {
+    if (!personalRoles.contains(role)) throw ArgumentError.value(role);
+    try {
+      await _firestore.collection('users').doc(user.uid).update({'role': role});
+      return role;
     } on FirebaseException catch (error) {
       throw AppException(_messageFor(error.code), cause: error);
     }

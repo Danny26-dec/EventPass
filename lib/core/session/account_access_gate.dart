@@ -4,9 +4,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'account_role.dart';
+
 /// Keeps a session blocked remotely from interacting with the application.
 class AccountAccessGate extends StatefulWidget {
-  const AccountAccessGate({required this.child, super.key});
+  const AccountAccessGate({
+    required this.child,
+    required this.onRoleChanged,
+    super.key,
+  });
+  final VoidCallback onRoleChanged;
   final Widget child;
 
   @override
@@ -17,6 +24,7 @@ class _AccountAccessGateState extends State<AccountAccessGate> {
   late final StreamSubscription<User?> _session;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profile;
   bool _blocked = false;
+  String? _role;
 
   @override
   void initState() {
@@ -25,6 +33,7 @@ class _AccountAccessGateState extends State<AccountAccessGate> {
       unawaited(_profile?.cancel());
       _profile = null;
       _update(false);
+      _role = null;
       if (user == null) return;
       _profile = FirebaseFirestore.instance
           .collection('users')
@@ -34,6 +43,12 @@ class _AccountAccessGateState extends State<AccountAccessGate> {
             (profile) {
               if (FirebaseAuth.instance.currentUser?.uid == user.uid) {
                 _update(profile.data()?['blocked'] == true);
+                final next = effectiveRole(profile.data());
+                if (_role != next) {
+                  final wasAdmin = _role == 'admin';
+                  _role = next;
+                  if (wasAdmin || next == 'admin') widget.onRoleChanged();
+                }
               }
             },
             onError: (Object _) {

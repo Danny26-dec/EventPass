@@ -68,6 +68,11 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
       title: const Text('Mis eventos'),
       actions: [
         IconButton(
+          tooltip: 'Mi cuenta',
+          onPressed: _viewModel == null ? null : () => context.push('/perfil'),
+          icon: const Icon(Icons.account_circle_outlined),
+        ),
+        IconButton(
           tooltip: 'Cerrar sesión',
           onPressed: _viewModel == null ? null : _signOut,
           icon: const Icon(Icons.logout),

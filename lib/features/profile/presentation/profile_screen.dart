@@ -27,9 +27,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ? FirebaseAuth.instance.currentUser
         : null;
     if (user == null) return null;
+    final repository = FirestoreProfileRepository(FirebaseFirestore.instance);
     return ProfileViewModel(
-      loadProfile: () =>
-          FirestoreProfileRepository(FirebaseFirestore.instance).fetch(user),
+      loadProfile: () => repository.fetch(user),
+      switchRole: (role) => repository.switchRole(user, role),
       signOut: FirebaseAuth.instance.signOut,
     );
   }
@@ -151,6 +152,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
               value: profile.roleLabel,
             ),
             const SizedBox(height: 24),
+            if (['participant', 'organizer'].contains(profile.role)) ...[
+              OutlinedButton.icon(
+                onPressed: viewModel.changingRole
+                    ? null
+                    : () async {
+                        final role = await viewModel.changeRole(
+                          profile.role == 'participant'
+                              ? 'organizer'
+                              : 'participant',
+                        );
+                        if (context.mounted && role != null) {
+                          context.go(
+                            role == 'organizer' ? '/organizador' : '/inicio',
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Cambiar de rol'),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (profile.role == 'admin') ...[
               FilledButton.icon(
                 onPressed: () => context.push('/admin'),

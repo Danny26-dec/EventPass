@@ -1,6 +1,6 @@
 # EventPass
 
-**Versión 1.0.0 · Android y web**
+**Correcciones sobre v1.0.0 · Android y web · En revisión**
 
 EventPass permite descubrir eventos locales y reservar entradas gratuitas con cupos limitados. Reúne en una misma aplicación la publicación de eventos, la gestión de inscripciones y la revisión administrativa.
 
@@ -14,7 +14,7 @@ EventPass permite descubrir eventos locales y reservar entradas gratuitas con cu
 | **Organizador** | Crear, editar, publicar y cancelar eventos propios, definir fecha, lugar, categoría, fotografía y cupos, y consultar las inscripciones. |
 | **Administrador** | Consultar estadísticas, gestionar usuarios, moderar eventos, consultar reservas, administrar permisos y acceder a su cuenta. |
 
-El catálogo publicado se puede explorar como visitante. Para reservar se necesita una cuenta de Participante. Las reservas y los cupos se actualizan mediante una transacción de Firestore.
+El catálogo publicado se puede explorar como visitante. Para reservar se necesita una cuenta de Participante. Las reservas y los cupos se actualizan mediante una transacción de Firestore. En **Mi cuenta → Cambiar de rol**, una cuenta personal puede alternar entre Participante y Organizador y conservar su UID, sus datos y su último rol.
 
 ## Administración
 
@@ -24,10 +24,18 @@ El catálogo publicado se puede explorar como visitante. Para reservar se necesi
 | **Usuarios** | Listar, buscar, filtrar, abrir perfiles y bloquear o desbloquear el acceso a las operaciones protegidas de EventPass. |
 | **Eventos** | Listar, buscar, filtrar, consultar detalles, retirar un evento, devolverlo a borrador o eliminarlo lógicamente. Las reservas permanecen en Firestore. |
 | **Reservas** | Listar, buscar por identificador de evento o participante, filtrar por estado y consultar los detalles. |
-| **Administradores** | Asignar y retirar permisos, restaurar el rol previo y consultar la actividad administrativa. Una transacción protege al último administrador incluso ante cambios simultáneos. |
+| **Administradores** | Consultar la jerarquía y la auditoría. Las cuentas autorizadas pueden asignar y retirar permisos mediante una transacción que protege el contador y al último administrador. |
 | **Mi cuenta** | Consultar el perfil y cerrar sesión. |
 
-El registro público permite elegir Participante u Organizador. Las reglas de Firestore verifican los permisos, el estado de bloqueo y el registro de auditoría de las operaciones administrativas. El bloqueo se aplica en EventPass y conserva el registro de la cuenta en Firebase Authentication.
+El registro público permite elegir Participante u Organizador. El permiso `adminLevel` se guarda aparte del rol personal y la cuenta que lo posee solo puede entrar a **Administración** y **Mi cuenta**. Al retirarlo, vuelve al último rol personal con el mismo UID. El bloqueo se aplica en EventPass y conserva el registro de Firebase Authentication.
+
+| Autoridad | Alcance |
+| --- | --- |
+| **Propietaria principal (Daniela)** | Gestiona el sistema, concede y retira permisos de administradores normales y gestiona la autoridad principal de Romina. Su UID queda protegido frente a cambios desde la aplicación. |
+| **Administradora principal (Romina)** | Gestiona usuarios, eventos y reservas, y concede o retira permisos de administradores normales. Su UID queda protegido frente a administradores normales. |
+| **Administrador normal** | Consulta estadísticas y reservas y gestiona cuentas personales y eventos. Las acciones de asignar permisos solo están disponibles para las autoridades anteriores. |
+
+Antes de conceder permisos, el panel indica cuántos eventos y reservas están vinculados a la cuenta. Quien autoriza confirma que el correo se dedica a administración y es independiente del personal. Firestore exige que esa confirmación quede en la auditoría. La aplicación puede proteger los datos por UID pero Firebase no identifica si dos direcciones pertenecen a la misma persona. Las cuentas actuales de Daniela y Romina se conservan por sus UID verificados.
 
 ## Capturas
 
@@ -106,23 +114,24 @@ Usa `eventpass-238fe` si tienes autorización sobre el proyecto del equipo. Para
 
 La aplicación usa la configuración de Cloudinary de EventPass. Para un entorno propio pasa `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET` y `CLOUDINARY_FOLDER` mediante `--dart-define`, con un preset sin firma del entorno correspondiente. Conserva fuera del cliente las claves secretas y las credenciales administrativas.
 
-## Primer administrador en Firebase
+## Migración de las cuentas administrativas existentes
 
-Realiza este proceso una sola vez desde una cuenta con permiso de edición en Firebase Console. Las reglas de esta versión ya se desplegaron en `eventpass-238fe`. La creación de la primera cuenta administrativa y la validación de los tres roles con sesiones reales siguen pendientes.
+El proyecto `eventpass-238fe` ya tiene las dos cuentas administrativas. La nueva jerarquía todavía no está desplegada. El script [prepare_admin_migration.mjs](scripts/prepare_admin_migration.mjs) verifica que los UID indicados correspondan a administradores activos en Authentication y Firestore, que el contador coincida y que no haya una migración previa. Por defecto solo lee y muestra el resumen.
 
-1. En **Authentication → Users**, localiza una cuenta real y activa que controles, preferiblemente con rol Participante. Si necesitas una nueva, regístrala en EventPass como Participante. Copia el UID de la cuenta en la consola.
-2. En **Firestore → Data**, selecciona la base `(default)`. Comprueba que ningún perfil tiene `role = admin` y que `adminConfig/access` aún no existe. Si ya existe alguno, revisa el estado con el equipo antes de continuar.
-3. Crea el documento `adminConfig/access` y añade `count` de tipo número con valor entero `1`.
-4. Abre `users/{UID}`. Añade `previousRole` de tipo texto con el rol actual de la cuenta (`participant` u `organizer`) y cambia `role` a `admin`. Conserva el resto del perfil.
-5. Inicia sesión con esa cuenta en EventPass. Verifica que se abre el panel y el contador **Administradores** muestra `1`. Registra internamente la activación inicial. Usa el módulo **Administradores** para los cambios posteriores.
+1. Desde una sesión autorizada de Google Cloud obtén un token OAuth de corta duración con acceso administrativo a Authentication y Firestore. Colócalo en `EVENTPASS_MIGRATION_TOKEN` en la terminal, sin guardarlo en el repositorio ni escribirlo en el historial. Pasa los UID comprobados en Firebase Authentication.
+2. Ejecuta `node scripts/prepare_admin_migration.mjs --owner-uid UID_DANIELA --lead-uid UID_ROMINA`. Revisa que se conservan ambas cuentas y respalda las reglas activas, los perfiles administrativos y el documento `adminConfig/access` por un medio privado.
+3. Después de la autorización, publica las reglas y ejecuta el mismo comando con `--apply` inmediatamente. Durante el intervalo puede quedar temporalmente inhabilitado el panel administrativo. El cambio escribe juntos el contador, los UID protegidos y la autoridad de cada perfil. Si cambió un documento desde su lectura, el lote se rechaza completo. Conserva los perfiles, las cuentas, los eventos, las reservas, la auditoría previa y los datos locales.
+4. Comprueba los tres roles en producción. Si no se pudo completar el lote tras publicar las reglas, recupera primero las reglas activas respaldadas y revisa el motivo del fallo antes de reintentar.
+
+Los usuarios con permisos IAM de Editor o Propietario que les permitan escribir en Firestore pueden cambiar datos desde la consola o un SDK de servidor al margen de las reglas del cliente. Mantén bajo control esos accesos. Esta revisión conserva las asignaciones IAM y el plan actual.
 
 ## Verificación y estado
 
 | Comprobación | Resultado observado |
 | --- | --- |
-| Flutter | **35 de 35 pruebas aprobadas** en la rama administrativa antes de integrar los últimos commits de `main`. Cubren navegación, formularios, filtros, favoritos y entradas. |
-| Firebase Emulator Suite | **12 de 12 pruebas aprobadas**, incluidas 5 administrativas. Cubren permisos y auditoría, asignación y retiro de roles, revocaciones simultáneas, bloqueo y conservación de reservas tras la eliminación lógica. |
-| Chrome y Firebase | Panel administrativo abierto y consultado con emuladores. Después del despliegue en producción se confirmó que el catálogo público seguía devolviendo el evento publicado y que los recuentos de datos existentes se conservaron. |
+| Flutter | **48 pruebas aprobadas** en esta rama, con cobertura de navegación, formularios y módulos existentes. |
+| Firebase Emulator Suite | **15 pruebas aprobadas** en un entorno aislado. Incluyen cambios de rol con conservación de datos, permisos directos, protección de cuentas y revocaciones simultáneas. |
+| Firebase real | Verificación de las dos cuentas administrativas y ensayo de la migración en modo lectura. La publicación y las pruebas autenticadas de esta corrección en producción están pendientes. |
 | Cloudinary | Carga y recuperación de archivos PNG y JPEG comprobadas con HTTP 200 en el entorno de EventPass. |
 
 Para reproducir las verificaciones en un entorno local:

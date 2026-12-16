@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/session/account_role.dart';
 import '../domain/admin_record.dart';
 
 class AdminRepository {
@@ -14,9 +15,17 @@ class AdminRepository {
   DocumentReference<AdminFields> get _guard => _db.doc('adminConfig/access');
   static const _server = GetOptions(source: Source.server);
 
-  Stream<bool> watchAccess() => _users.doc(actor).snapshots().map((snapshot) {
+  Stream<AdminAccess?> watchAccess() => _users.doc(actor).snapshots().asyncMap((
+    snapshot,
+  ) async {
     final data = snapshot.data();
-    return data?['role'] == 'admin' && data?['blocked'] != true;
+    if (effectiveRole(data) != 'admin') return null;
+    final config = (await _guard.get(_server)).data();
+    final owner = config?['ownerUid'];
+    final lead = config?['leadUid'];
+    final level = data?['adminLevel'];
+    if (owner is! String || lead is! String || level is! String) return null;
+    return AdminAccess(level, owner, lead);
   });
 
   Future<Map<String, int>> statistics() async {
@@ -24,7 +33,7 @@ class AdminRepository {
       'Usuarios': _users,
       'Participantes': _users.where('role', isEqualTo: 'participant'),
       'Organizadores': _users.where('role', isEqualTo: 'organizer'),
-      'Administradores': _users.where('role', isEqualTo: 'admin'),
+
       'Eventos': _events,
       'Reservas': _db.collectionGroup('reservations'),
     };
@@ -34,7 +43,18 @@ class AdminRepository {
             MapEntry(entry.key, (await entry.value.count().get()).count ?? 0),
       ),
     );
-    return Map.fromEntries(entries);
+    final stats = Map<String, int>.fromEntries(entries);
+    final administrators = await _users
+        .where('adminLevel', whereIn: administratorLevels.toList())
+        .get(_server);
+    for (final account in administrators.docs) {
+      final key = account.data()['role'] == 'organizer'
+          ? 'Organizadores'
+          : 'Participantes';
+      stats.update(key, (total) => total - 1);
+    }
+    stats['Administradores'] = administrators.size;
+    return stats;
   }
 
   Future<List<AdminRecord>> records(AdminSection section) async {
@@ -64,8 +84,9 @@ class AdminRepository {
     String kind,
     String target,
     String from,
-    String to,
-  ) {
+    String to, {
+    bool dedicatedAccountConfirmed = false,
+  }) {
     tx.set(ref, {
       'actor': actor,
       'target': target,
@@ -73,6 +94,7 @@ class AdminRepository {
       'from': from,
       'to': to,
       'at': FieldValue.serverTimestamp(),
+      if (dedicatedAccountConfirmed) 'dedicatedAccountConfirmed': true,
     });
   }
 
@@ -81,7 +103,7 @@ class AdminRepository {
     final audit = _audit.doc();
     await _db.runTransaction((tx) async {
       final current = (await tx.get(ref)).data();
-      if (current == null || current['role'] == 'admin') {
+      if (current == null || effectiveRole(current) == 'admin') {
         throw const AppException(
           'Retira primero los permisos administrativos.',
         );
@@ -100,38 +122,69 @@ class AdminRepository {
     });
   }
 
-  Future<void> setAdministrator(AdminRecord user, bool grant) async {
+  Future<void> setAdministrator(
+    AdminRecord user,
+    bool grant, {
+    required bool dedicatedAccountConfirmed,
+  }) async {
     final ref = _db.doc(user.id);
     final audit = _audit.doc();
     await _db.runTransaction((tx) async {
       final current = (await tx.get(ref)).data();
-      final count = (await tx.get(_guard)).data()?['count'];
+      final config = (await tx.get(_guard)).data();
+      final count = config?['count'];
       if (current == null ||
           count is! int ||
           current['blocked'] == true ||
           ref.id == actor) {
         throw const AppException('No se puede cambiar el rol de esta cuenta.');
       }
-      final previous = current['role'] as String;
-      if ((previous == 'admin') == grant) return;
+      final previous = current['adminLevel'] as String? ?? 'personal';
+      if ((previous != 'personal') == grant) {
+        throw const AppException('La cuenta cambió. Actualiza el listado.');
+      }
+      if (grant && !dedicatedAccountConfirmed) {
+        throw const AppException(
+          'Confirma que la cuenta está dedicada a la administración.',
+        );
+      }
       if (!grant && count <= 1) {
         throw const AppException('Debe quedar al menos un administrador.');
       }
       final next = grant
-          ? 'admin'
-          : current['previousRole'] as String? ?? 'participant';
+          ? (ref.id == config?['leadUid'] ? 'lead' : 'normal')
+          : 'personal';
       tx.update(ref, {
-        'role': next,
-        'previousRole': grant ? previous : FieldValue.delete(),
+        'adminLevel': grant ? next : FieldValue.delete(),
         'adminAction': audit.id,
       });
       tx.update(_guard, {
-        'count': count + (grant ? 1 : -1),
+        'count': FieldValue.increment(grant ? 1 : -1),
         'target': ref.id,
         'action': audit.id,
       });
-      _record(tx, audit, 'role', ref.id, previous, next);
+      _record(
+        tx,
+        audit,
+        'role',
+        ref.id,
+        previous,
+        next,
+        dedicatedAccountConfirmed: grant && dedicatedAccountConfirmed,
+      );
     });
+  }
+
+  Future<(int, int)> personalDataCounts(AdminRecord user) async {
+    final events = await _events
+        .where('organizerId', isEqualTo: user.uid)
+        .count()
+        .get();
+    final reservations = await _db.collectionGroup('reservations').get(_server);
+    return (
+      events.count ?? 0,
+      reservations.docs.where((entry) => entry.reference.id == user.uid).length,
+    );
   }
 
   Future<void> moderate(AdminRecord event, String status) async {

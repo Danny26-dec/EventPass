@@ -11,10 +11,25 @@ service cloud.firestore {
         && get(userPath(request.auth.uid)).data.get('blocked', false) == false;
     }
     function hasRole(role) {
-      return active() && get(userPath(request.auth.uid)).data.role == role;
+      return active() && !get(userPath(request.auth.uid)).data.keys().hasAny(['adminLevel'])
+        && get(userPath(request.auth.uid)).data.role == role;
     }
     function isParticipant() { return hasRole('participant'); }
-    function isAdmin() { return hasRole('admin'); }
+    function level(profile) { return profile.get('adminLevel', 'personal'); }
+    function authority() {
+      let config = get(guardPath()).data;
+      let current = level(get(userPath(request.auth.uid)).data);
+      return request.auth.uid == config.ownerUid ? (current == 'owner' ? 'owner' : 'personal')
+        : request.auth.uid == config.leadUid ? (current == 'lead' ? 'lead' : 'personal')
+        : current == 'normal' ? 'normal' : 'personal';
+    }
+    function isAdmin() {
+      return active() && exists(guardPath()) && authority() in ['owner', 'lead', 'normal'];
+    }
+    function isProtected(uid) {
+      let config = get(guardPath()).data;
+      return uid == config.ownerUid || uid == config.leadUid;
+    }
     function isOrganizer() { return hasRole('organizer') && resource.data.organizerId == request.auth.uid; }
     function normalRole(role) { return role in ['participant', 'organizer']; }
     function audit(id, kind, target, from, to) {
@@ -24,23 +39,31 @@ service cloud.firestore {
         && entry.from == from && entry.to == to;
     }
     function blockState(data) { return data.get('blocked', false) ? 'blocked' : 'active'; }
-    function validRoleTransition(old, next) {
-      return (normalRole(old.role) && next.role == 'admin' && next.previousRole == old.role)
-        || (old.role == 'admin' && normalRole(next.role)
-          && next.role == old.get('previousRole', 'participant')
-          && !next.keys().hasAny(['previousRole']));
+    function validRoleTransition(uid, old, next) {
+      let config = get(guardPath()).data;
+      let targetLevel = uid == config.leadUid ? 'lead' : 'normal';
+      let actorLevel = authority();
+      return uid != config.ownerUid && uid != request.auth.uid
+        && (actorLevel == 'owner' || (actorLevel == 'lead' && targetLevel == 'normal'))
+        && normalRole(old.role)
+        && (level(old) == 'personal' && !old.keys().hasAny(['adminLevel'])
+          && level(next) == targetLevel
+          || level(old) == targetLevel && !next.keys().hasAny(['adminLevel']));
     }
     function adminRoleChange(uid, old, next) {
       let guard = getAfter(guardPath()).data;
+      let entry = getAfter(auditPath(next.adminAction)).data;
       return old.get('blocked', false) == false && next.get('blocked', false) == false
-        && next.diff(old).affectedKeys().hasOnly(['role', 'previousRole', 'adminAction'])
-        && validRoleTransition(old, next)
+        && next.diff(old).affectedKeys().hasOnly(['adminLevel', 'adminAction'])
+        && validRoleTransition(uid, old, next)
         && guard.target == uid && guard.action == next.adminAction
-        && guard.count == get(guardPath()).data.count + (next.role == 'admin' ? 1 : -1)
-        && guard.count >= 1 && audit(next.adminAction, 'role', uid, old.role, next.role);
+        && guard.count == get(guardPath()).data.count + (level(next) == 'personal' ? -1 : 1)
+        && guard.count >= 1 && audit(next.adminAction, 'role', uid, level(old), level(next))
+        && (level(next) == 'personal' || entry.get('dedicatedAccountConfirmed', false) == true);
     }
     function adminBlockChange(uid, old, next) {
-      return normalRole(old.role) && next.blocked is bool
+      return !isProtected(uid) && !old.keys().hasAny(['adminLevel'])
+        && normalRole(old.role) && next.get('blocked', false) is bool
         && next.diff(old).affectedKeys().hasOnly(['blocked', 'adminAction'])
         && blockState(old) != blockState(next)
         && audit(next.adminAction, 'block', uid, blockState(old), blockState(next));
@@ -57,14 +80,16 @@ service cloud.firestore {
         && (entry.kind == 'block'
           ? entry.from == blockState(old) && entry.to == blockState(next) && entry.from != entry.to
           : entry.kind == 'role'
-            ? validRoleTransition(old, next) && entry.from == old.role && entry.to == next.role
+            ? validRoleTransition(entry.target, old, next) && entry.from == level(old) && entry.to == level(next)
             : eventTransition(old.status, next.status) && entry.from == old.status && entry.to == next.status);
     }
 
     match /adminAudit/{id} {
       allow read: if isAdmin();
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['actor', 'target', 'kind', 'from', 'to', 'at'])
+        && request.resource.data.keys().hasOnly(['actor', 'target', 'kind', 'from', 'to', 'at', 'dedicatedAccountConfirmed'])
+        && (!request.resource.data.keys().hasAny(['dedicatedAccountConfirmed'])
+          || (request.resource.data.kind == 'role' && request.resource.data.dedicatedAccountConfirmed == true))
         && request.resource.data.actor == request.auth.uid
         && request.resource.data.at == request.time
         && request.resource.data.target is string
@@ -76,7 +101,7 @@ service cloud.firestore {
     match /adminConfig/access {
       allow read: if isAdmin();
       allow update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['count', 'target', 'action'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count', 'target', 'action'])
         && request.resource.data.count is int && request.resource.data.count >= 1
         && request.resource.data.target is string && request.resource.data.target != request.auth.uid
         && adminRoleChange(request.resource.data.target, get(userPath(request.resource.data.target)).data,
@@ -92,11 +117,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.role in ['participant', 'organizer']
+        && request.resource.data.email == request.auth.token.email
         && request.resource.data.keys().hasOnly(['email', 'role', 'createdAt']);
       allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
       allow update: if active() && request.auth.uid == userId
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'displayName'])
+        && !resource.data.keys().hasAny(['adminLevel'])
+        && normalRole(resource.data.role) && normalRole(request.resource.data.role)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role'])
         || (isAdmin() && request.auth.uid != userId
           && (adminBlockChange(userId, resource.data, request.resource.data)
             || adminRoleChange(userId, resource.data, request.resource.data)));
@@ -129,6 +156,8 @@ service cloud.firestore {
         || (isParticipant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
           && request.resource.data.reservedCount == resource.data.reservedCount + 1
           && resource.data.status == 'published'
+          && (!exists(reservationPath(eventId, request.auth.uid))
+            || get(reservationPath(eventId, request.auth.uid)).data.status == 'cancelled')
           && request.resource.data.reservedCount <= resource.data.capacity
           && existsAfter(reservationPath(eventId, request.auth.uid))
           && getAfter(reservationPath(eventId, request.auth.uid)).data.status == 'reserved'
@@ -155,6 +184,7 @@ service cloud.firestore {
         allow update: if isParticipant() && request.auth.uid == userId
           && resource.data.status == 'cancelled'
           && request.resource.data.status == 'reserved'
+          && request.resource.data.userId == userId && request.resource.data.eventId == eventId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'eventId', 'status', 'reservedAt', 'cancelledAt'])
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
             == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount + 1

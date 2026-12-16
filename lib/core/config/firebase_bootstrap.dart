@@ -18,8 +18,19 @@ abstract final class FirebaseBootstrap {
           : DefaultFirebaseOptions.currentPlatform,
     );
     if (local) {
-      FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8080);
-      await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+      const firestorePort = int.fromEnvironment(
+        'EVENTPASS_FIRESTORE_PORT',
+        defaultValue: 8080,
+      );
+      const authPort = int.fromEnvironment(
+        'EVENTPASS_AUTH_PORT',
+        defaultValue: 9099,
+      );
+      FirebaseFirestore.instance.useFirestoreEmulator(
+        '127.0.0.1',
+        firestorePort,
+      );
+      await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', authPort);
     }
     return true;
   }

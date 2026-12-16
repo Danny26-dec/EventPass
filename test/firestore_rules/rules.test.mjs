@@ -19,6 +19,7 @@ import {
 import {
   collection,
   collectionGroup,
+  increment,
   writeBatch,
   deleteDoc,
   connectFirestoreEmulator,
@@ -35,6 +36,8 @@ import {
 } from 'firebase/firestore';
 
 const projectId = 'demo-eventpass';
+const authPort = Number(process.env.EVENTPASS_AUTH_PORT ?? 9099);
+const firestorePort = Number(process.env.EVENTPASS_FIRESTORE_PORT ?? 8080);
 let testEnvironment;
 let clientApp;
 let auth;
@@ -55,11 +58,12 @@ const publishedEvent = (capacity = 2) => ({
   status: 'published',
 });
 
-async function seedUser(uid, role) {
+async function seedUser(uid, role, adminLevel) {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'users', uid), {
       email: `${uid}@example.test`,
       role,
+      ...(adminLevel ? { adminLevel } : {}),
       createdAt: serverTimestamp(),
     });
   });
@@ -103,15 +107,15 @@ before(async () => {
     projectId,
     firestore: {
       host: '127.0.0.1',
-      port: 8080,
+      port: firestorePort,
       rules,
     },
   });
   clientApp = initializeApp({ apiKey: 'demo-api-key', authDomain: 'localhost', projectId }, 'auth-flow');
   auth = getAuth(clientApp);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, 'http://127.0.0.1:' + authPort, { disableWarnings: true });
   firestore = getFirestore(clientApp);
-  connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
+  connectFirestoreEmulator(firestore, '127.0.0.1', firestorePort);
 });
 
 beforeEach(async () => {
@@ -143,23 +147,27 @@ test('email registration stores either selected role and allows sign-in', async 
   }
 });
 
-test('only the two defined roles can be created, and clients cannot change either role', async () => {
-  const participantDb = testEnvironment.authenticatedContext('participant-1').firestore();
+test('public registration and personal role changes cannot assign administrative access', async () => {
+  const participantDb = testEnvironment.authenticatedContext('participant-1', { email: 'participant-1@example.test' }).firestore();
   const participantProfile = doc(participantDb, 'users', 'participant-1');
   await assertSucceeds(setDoc(participantProfile, {
     email: 'participant-1@example.test',
     role: 'participant',
     createdAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(participantProfile, { role: 'organizer' }));
-  const organizerDb = testEnvironment.authenticatedContext('organizer-1').firestore();
+  await assertSucceeds(updateDoc(participantProfile, { role: 'organizer' }));
+  await assertFails(updateDoc(participantProfile, { adminLevel: 'owner' }));
+  await assertFails(updateDoc(participantProfile, { email: 'fake-admin@example.test' }));
+  const organizerDb = testEnvironment.authenticatedContext('organizer-1', { email: 'organizer-1@example.test' }).firestore();
   const organizerProfile = doc(organizerDb, 'users', 'organizer-1');
   await assertSucceeds(setDoc(organizerProfile, {
     email: 'organizer-1@example.test',
     role: 'organizer',
     createdAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(organizerProfile, { role: 'participant' }));
+  await assertSucceeds(updateDoc(organizerProfile, { role: 'participant' }));
+  await assertFails(updateDoc(organizerProfile, { role: 'admin' }));
+  await assertFails(setDoc(doc(testEnvironment.authenticatedContext('admin-signup').firestore(), 'users', 'admin-signup'), { role: 'admin' }));
   await assertFails(setDoc(doc(testEnvironment.authenticatedContext('invalid-1').firestore(), 'users', 'invalid-1'), {
     email: 'invalid-1@example.test',
     role: 'invalid',
@@ -169,14 +177,14 @@ test('only the two defined roles can be created, and clients cannot change eithe
 
 test('only an organizer can create events; published events are public and drafts stay private', async () => {
   await seedUser('organizer-1', 'organizer');
-  const organizerDb = testEnvironment.authenticatedContext('organizer-1').firestore();
+  const organizerDb = testEnvironment.authenticatedContext('organizer-1', { email: 'organizer-1@example.test' }).firestore();
   const draft = { ...publishedEvent(), status: 'draft' };
   await assertSucceeds(setDoc(doc(organizerDb, 'events', 'draft-1'), {
     ...draft,
     status: 'draft',
     createdAt: serverTimestamp(),
   }));
-  const participantDb = testEnvironment.authenticatedContext('participant-1').firestore();
+  const participantDb = testEnvironment.authenticatedContext('participant-1', { email: 'participant-1@example.test' }).firestore();
   await assertFails(setDoc(doc(participantDb, 'events', 'forbidden'), {
     ...publishedEvent(),
     organizerId: 'participant-1',
@@ -210,7 +218,7 @@ test('reservations are atomic, bounded by capacity, unique while active, and can
   await assertSucceeds(transactReservation({ uid: 'p3', eventId: 'limited', expectedCount: 2 }));
 
   await seedUser('organizer-1', 'organizer');
-  const organizerDb = testEnvironment.authenticatedContext('organizer-1').firestore();
+  const organizerDb = testEnvironment.authenticatedContext('organizer-1', { email: 'organizer-1@example.test' }).firestore();
   const participants = await assertSucceeds(getDocs(collection(organizerDb, 'events', 'limited', 'reservations')));
   assert.equal(participants.size, 3);
 });
@@ -250,9 +258,9 @@ test('only participants can reserve seats', async () => {
   await assertSucceeds(transactReservation({ uid: 'p1', eventId: 'role-check', expectedCount: 1 }));
 });
 
-async function guard(count) {
+async function guard(count, ownerUid = 'owner', leadUid = 'lead') {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), 'adminConfig/access'), { count });
+    await setDoc(doc(context.firestore(), 'adminConfig/access'), { count, ownerUid, leadUid });
   });
 }
 
@@ -260,25 +268,28 @@ function auditEntry(actor, target, kind, from, to) {
   return { actor, target, kind, from, to, at: serverTimestamp() };
 }
 
-async function changeRole(actor, target, role, previousRole) {
+async function changeRole(actor, target, level, confirmed = true) {
   const db = testEnvironment.authenticatedContext(actor).firestore();
   return runTransaction(db, async (tx) => {
     const counter = doc(db, 'adminConfig/access');
     const user = doc(db, 'users', target);
-    const state = (await tx.get(counter)).data();
     const old = (await tx.get(user)).data();
     const log = doc(collection(db, 'adminAudit'));
-    const next = { ...old, role, adminAction: log.id };
-    if (previousRole) next.previousRole = previousRole;
-    else delete next.previousRole;
+    const next = { ...old, adminAction: log.id };
+    if (level === 'personal') delete next.adminLevel;
+    else next.adminLevel = level;
     tx.set(user, next);
-    tx.update(counter, { count: state.count + (role === 'admin' ? 1 : -1), target, action: log.id });
-    tx.set(log, auditEntry(actor, target, 'role', old.role, role));
+    tx.update(counter, { count: increment(level === 'personal' ? -1 : 1), target, action: log.id });
+    tx.set(log, {
+      ...auditEntry(actor, target, 'role', old.adminLevel ?? 'personal', level),
+      ...(confirmed && level !== 'personal' ? { dedicatedAccountConfirmed: true } : {}),
+    });
   });
 }
 
 test('admin list and audit permissions, including denial of forged audit entries', async () => {
-  await seedUser('admin-1', 'admin');
+  await seedUser('admin-1', 'participant', 'normal');
+  await guard(1);
   const admin = testEnvironment.authenticatedContext('admin-1').firestore();
   const person = testEnvironment.authenticatedContext('p1').firestore();
   await assertSucceeds(getDocs(collection(admin, 'users')));
@@ -289,36 +300,91 @@ test('admin list and audit permissions, including denial of forged audit entries
   await assertFails(updateDoc(doc(person, 'users', 'p1'), { role: 'admin' }));
 });
 
-test('granting and revoking administrative permissions preserves the prior role', async () => {
-  await seedUser('admin-1', 'admin');
+test('owner and lead can manage normal permissions, and only owner can manage lead', async () => {
+  await seedUser('owner', 'participant', 'owner');
+  await seedUser('lead', 'organizer', 'lead');
   await seedUser('organizer-1', 'organizer');
-  await guard(1);
-  const admin = testEnvironment.authenticatedContext('admin-1').firestore();
-  await assertFails(updateDoc(doc(admin, 'users', 'organizer-1'), { role: 'admin' }));
-  await assertSucceeds(changeRole('admin-1', 'organizer-1', 'admin', 'organizer'));
-  await assertSucceeds(changeRole('admin-1', 'organizer-1', 'organizer'));
-  assert.equal((await getDocs(collection(admin, 'adminAudit'))).size, 2);
-  assert.equal((await getDoc(doc(admin, 'adminConfig/access'))).data().count, 1);
+  await guard(2);
+  const owner = testEnvironment.authenticatedContext('owner').firestore();
+  const lead = testEnvironment.authenticatedContext('lead').firestore();
+  await assertFails(changeRole('owner', 'organizer-1', 'normal', false));
+  await assertSucceeds(changeRole('owner', 'organizer-1', 'normal'));
+  await assertSucceeds(changeRole('lead', 'organizer-1', 'personal'));
+  assert.equal((await getDoc(doc(lead, 'users', 'organizer-1'))).data().role, 'organizer');
+  await assertFails(changeRole('lead', 'owner', 'personal'));
+  await assertFails(changeRole('lead', 'p1', 'lead'));
+  await assertFails(changeRole('owner', 'p1', 'owner'));
+  await assertFails(changeRole('owner', 'owner', 'personal'));
+  await assertSucceeds(changeRole('owner', 'lead', 'personal'));
+  await assertSucceeds(changeRole('owner', 'lead', 'lead'));
+  assert.equal((await getDocs(collection(owner, 'adminAudit'))).size, 4);
+  assert.equal((await getDoc(doc(owner, 'adminConfig/access'))).data().count, 2);
 });
 
-test('simultaneous administrative revocations cannot remove both administrators', async () => {
-  await seedUser('admin-1', 'admin');
-  await seedUser('admin-2', 'admin');
-  await guard(2);
-  const results = await Promise.allSettled([
-    changeRole('admin-1', 'admin-2', 'participant'),
-    changeRole('admin-2', 'admin-1', 'participant'),
+test('protected UIDs and administrative accounts cannot be blocked or removed by normal admins', async () => {
+  await seedUser('owner', 'participant', 'owner');
+  await seedUser('lead', 'participant', 'lead');
+  await seedUser('admin-1', 'participant', 'normal');
+  await guard(3);
+  const normal = testEnvironment.authenticatedContext('admin-1').firestore();
+  for (const uid of ['owner', 'lead', 'admin-1']) {
+    const batch = writeBatch(normal);
+    const log = doc(collection(normal, 'adminAudit'));
+    batch.update(doc(normal, 'users', uid), { blocked: true, adminAction: log.id });
+    batch.set(log, auditEntry('admin-1', uid, 'block', 'active', 'blocked'));
+    await assertFails(batch.commit());
+    await assertFails(deleteDoc(doc(normal, 'users', uid)));
+    await assertFails(changeRole('admin-1', uid, 'personal'));
+  }
+  await assertFails(changeRole('admin-1', 'p1', 'normal'));
+  await assertFails(updateDoc(doc(normal, 'adminConfig/access'), { ownerUid: 'admin-1' }));
+  await assertFails(updateDoc(doc(normal, 'users', 'admin-1'), { adminLevel: 'owner' }));
+  await assertFails(updateDoc(doc(normal, 'users', 'admin-1'), { role: 'organizer' }));
+});
+
+test('concurrent revocations leave the owner active and synchronize the counter', async () => {
+  await seedUser('owner', 'participant', 'owner');
+  await seedUser('lead', 'participant', 'lead');
+  await seedUser('admin-1', 'participant', 'normal');
+  await guard(3);
+  await Promise.all([
+    assertSucceeds(changeRole('owner', 'lead', 'personal')),
+    assertSucceeds(changeRole('owner', 'admin-1', 'personal')),
   ]);
-  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
-  await testEnvironment.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    assert.equal((await getDoc(doc(db, 'adminConfig/access'))).data().count, 1);
-    assert.equal((await getDocs(query(collection(db, 'users'), where('role', '==', 'admin')))).size, 1);
-  });
+  const owner = testEnvironment.authenticatedContext('owner').firestore();
+  assert.equal((await getDoc(doc(owner, 'adminConfig/access'))).data().count, 1);
+  await assertFails(changeRole('owner', 'owner', 'personal'));
+  assert.equal((await getDoc(doc(owner, 'users', 'owner'))).data().adminLevel, 'owner');
+});
+
+test('switching personal roles keeps the same events and reservations', async () => {
+  await seedEvent('visit');
+  await assertSucceeds(transactReservation({ uid: 'p1', eventId: 'visit', expectedCount: 1 }));
+  const db = testEnvironment.authenticatedContext('p1').firestore();
+  const profile = doc(db, 'users', 'p1');
+  await assertSucceeds(updateDoc(profile, { role: 'organizer' }));
+  await assertSucceeds(setDoc(doc(db, 'events', 'owned-p1'),
+    { ...publishedEvent(), organizerId: 'p1', status: 'draft' }));
+  await assertFails(transactReservation({ uid: 'p1', eventId: 'visit', expectedCount: 0, nextStatus: 'cancelled' }));
+  await assertSucceeds(updateDoc(profile, { role: 'participant' }));
+  assert.equal((await getDoc(doc(db, 'events', 'visit', 'reservations', 'p1'))).data().status, 'reserved');
+  await assertSucceeds(updateDoc(profile, { role: 'organizer' }));
+  assert.equal((await getDoc(doc(db, 'events', 'owned-p1'))).data().organizerId, 'p1');
+});
+
+test('administrative accounts cannot use their underlying personal permissions', async () => {
+  await seedUser('owner', 'organizer', 'owner');
+  await seedUser('lead', 'participant', 'lead');
+  await guard(2);
+  await seedEvent('visible');
+  const owner = testEnvironment.authenticatedContext('owner').firestore();
+  await assertFails(setDoc(doc(owner, 'events', 'new'), { ...publishedEvent(), organizerId: 'owner' }));
+  await assertFails(transactReservation({ uid: 'lead', eventId: 'visible', expectedCount: 1 }));
 });
 
 test('blocking and unblocking takes effect on existing sessions and requires an audit record', async () => {
-  await seedUser('admin-1', 'admin');
+  await seedUser('admin-1', 'participant', 'normal');
+  await guard(1);
   await seedEvent('block-event');
   const admin = testEnvironment.authenticatedContext('admin-1').firestore();
   const user = testEnvironment.authenticatedContext('p1').firestore();
@@ -343,12 +409,13 @@ test('blocking and unblocking takes effect on existing sessions and requires an 
 });
 
 test('logical deletion hides the event, preserves reservations and cannot be reverted by the organizer', async () => {
-  await seedUser('admin-1', 'admin');
+  await seedUser('admin-1', 'participant', 'normal');
+  await guard(1);
   await seedUser('organizer-1', 'organizer');
   await seedEvent('removed');
   await assertSucceeds(transactReservation({ uid: 'p1', eventId: 'removed', expectedCount: 1 }));
   const admin = testEnvironment.authenticatedContext('admin-1').firestore();
-  const owner = testEnvironment.authenticatedContext('organizer-1').firestore();
+  const owner = testEnvironment.authenticatedContext('organizer-1', { email: 'organizer-1@example.test' }).firestore();
   const visitor = testEnvironment.unauthenticatedContext().firestore();
   for (const [from, to] of [['published', 'moderated'], ['moderated', 'deleted']]) {
     const batch = writeBatch(admin);

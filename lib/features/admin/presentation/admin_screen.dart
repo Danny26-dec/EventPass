@@ -43,6 +43,7 @@ class _AdminScreenState extends State<AdminScreen> {
     AdminSection.account: ('Mi cuenta', Icons.person_outline),
   };
 
+  AdminAccess? _permissions;
   bool _loaded = false;
   final _search = TextEditingController();
 
@@ -56,13 +57,14 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<bool>(
+  Widget build(BuildContext context) => StreamBuilder<AdminAccess?>(
     stream: _access,
     builder: (context, access) {
       if (access.connectionState == ConnectionState.waiting) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
-      if (access.data != true) {
+      _permissions = access.data;
+      if (_permissions == null) {
         _loaded = false;
         return Scaffold(
           appBar: AppBar(title: const Text('Administración')),
@@ -240,7 +242,13 @@ class _AdminScreenState extends State<AdminScreen> {
         _ => <String>[],
       },
     };
-    final matches = _model.visibleRecords;
+    final matches =
+        section == AdminSection.administrators &&
+            _permissions?.canAssign != true
+        ? _model.visibleRecords
+              .where((record) => record.role == 'admin')
+              .toList()
+        : _model.visibleRecords;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
@@ -312,7 +320,7 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
       _ => (
         record.value('email', record.id),
-        '${adminLabel(record.role)} · ${record.blocked ? 'Bloqueado' : 'Activo'}',
+        '${adminLabel(record.role == 'admin' ? record.level : record.role)} · ${record.blocked ? 'Bloqueado' : 'Activo'}',
       ),
     };
     return Card(
@@ -341,14 +349,19 @@ class _AdminScreenState extends State<AdminScreen> {
   ) async {
     final actions = <String, Future<void> Function()>{};
     final isSelf = record.id == 'users/${widget.uid}';
-    if (section == AdminSection.users && record.role != 'admin' && !isSelf) {
+    if (section == AdminSection.users &&
+        record.role != 'admin' &&
+        !isSelf &&
+        _permissions?.isProtected(record.uid) == false) {
       actions[record.blocked ? 'Desbloquear' : 'Bloquear'] = () =>
           _repository.setBlocked(record, !record.blocked);
     }
-    if (section == AdminSection.administrators && !record.blocked && !isSelf) {
+    const grantLabel = 'Asignar permisos';
+    if (section == AdminSection.administrators &&
+        _permissions?.canManage(record, widget.uid) == true) {
       final grant = record.role != 'admin';
-      actions[grant ? 'Asignar permisos' : 'Retirar permisos'] = () =>
-          _repository.setAdministrator(record, grant);
+      actions[grant ? grantLabel : 'Retirar permisos'] = () => _repository
+          .setAdministrator(record, grant, dedicatedAccountConfirmed: grant);
     }
     if (section == AdminSection.events && record.status != 'deleted') {
       if (record.status == 'moderated') {
@@ -383,7 +396,8 @@ class _AdminScreenState extends State<AdminScreen> {
       _ => const {
         'email': 'Correo',
         'displayName': 'Nombre',
-        'role': 'Rol',
+        'role': 'Último rol personal',
+        'adminLevel': 'Autoridad administrativa',
         'createdAt': 'Fecha de registro',
       },
     };
@@ -428,11 +442,33 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
     );
     if (!mounted || action == null) return;
+    String confirmation = '¿Confirmas esta acción sobre $title?';
+    if (action == grantLabel) {
+      try {
+        final (events, reservations) = await _repository.personalDataCounts(
+          record,
+        );
+        confirmation =
+            'Esta cuenta tiene $events eventos y $reservations reservas vinculados. '
+            'Los datos y el UID se conservan. La cuenta accederá solo al panel. '
+            'Confirma únicamente si verificaste que este correo es independiente del personal.';
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No se pudieron verificar los datos vinculados.'),
+            ),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(action),
-        content: Text('¿Confirmas esta acción sobre $title?'),
+        content: Text(confirmation),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

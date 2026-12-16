@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/session/account_role.dart';
 import '../domain/auth_repository.dart';
 
 class FirebaseAuthRepository implements AuthRepository {
@@ -72,7 +73,7 @@ class FirebaseAuthRepository implements AuthRepository {
           .collection('users')
           .doc(userId)
           .get(const GetOptions(source: Source.server));
-      final role = profile.data()?['role'];
+      final role = effectiveRole(profile.data());
       if (!profile.exists) {
         await _auth.signOut();
         throw const AppException(
@@ -83,7 +84,7 @@ class FirebaseAuthRepository implements AuthRepository {
         await _auth.signOut();
         throw const AppException('Tu acceso a EventPass está bloqueado.');
       }
-      if (role is! String || !{..._validRoles, 'admin'}.contains(role)) {
+      if (role == null) {
         await _auth.signOut();
         throw const AppException(
           'El perfil de EventPass tiene un rol inválido. No se modificó la cuenta; contacta al equipo para revisarla.',
