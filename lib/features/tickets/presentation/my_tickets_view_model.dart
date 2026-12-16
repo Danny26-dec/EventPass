@@ -1,9 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/digital_tickets_repository.dart';
-
-/// Copia una reserva de Firestore a la base local (ver `TicketSyncService`).
-typedef SyncReservation = Future<void> Function({required String eventId, required String userId});
+import '../data/ticket_sync_service.dart';
 
 /// Estado de "Mis entradas": muestra la copia local (SQLite) y la actualiza
 /// con Firestore, que es la fuente oficial del estado de cada reserva.

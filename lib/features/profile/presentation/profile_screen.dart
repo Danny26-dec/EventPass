@@ -7,7 +7,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/responsive_content.dart';
 import '../data/firestore_profile_repository.dart';
-import '../domain/account_profile.dart';
 import 'profile_view_model.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -20,14 +19,26 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late final ProfileViewModel? _viewModel =
-      widget.firebaseReady && FirebaseAuth.instance.currentUser != null
-      ? ProfileViewModel(
-          FirestoreProfileRepository(FirebaseFirestore.instance),
-          FirebaseAuth.instance.currentUser!,
-        )
-      : null;
-  late Future<AccountProfile>? _profile = _viewModel?.load();
+  late final ProfileViewModel? _viewModel = _createViewModel();
+
+  /// Sin Firebase o sin sesión no se crea: la pantalla solo muestra el aviso.
+  ProfileViewModel? _createViewModel() {
+    final user = widget.firebaseReady
+        ? FirebaseAuth.instance.currentUser
+        : null;
+    if (user == null) return null;
+    return ProfileViewModel(
+      loadProfile: () =>
+          FirestoreProfileRepository(FirebaseFirestore.instance).fetch(user),
+      signOut: FirebaseAuth.instance.signOut,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _viewModel?.load();
+  }
 
   @override
   void dispose() {
@@ -55,8 +66,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         text: 'Firebase no está disponible en esta ejecución.',
       );
     }
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    final viewModel = _viewModel;
+    if (viewModel == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -80,24 +91,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
     }
-    return FutureBuilder<AccountProfile>(
-      future: _profile,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        if (viewModel.isLoading) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) {
+        final error = viewModel.errorMessage;
+        final profile = viewModel.profile;
+        if (error != null || profile == null) {
           return _MessageCard(
-            text:
-                'No se pudieron cargar los datos de tu cuenta.\n${snapshot.error}',
+            text: error ?? 'No se pudieron cargar los datos de tu cuenta.',
             action: TextButton.icon(
-              onPressed: () => setState(() => _profile = _viewModel!.load()),
+              onPressed: viewModel.load,
               icon: const Icon(Icons.refresh),
               label: const Text('Reintentar'),
             ),
           );
         }
-        final profile = snapshot.data!;
         return ListView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           children: [

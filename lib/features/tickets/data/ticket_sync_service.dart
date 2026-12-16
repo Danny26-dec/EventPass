@@ -3,6 +3,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/errors/app_exception.dart';
 import 'digital_tickets_repository.dart';
 
+/// Copia una reserva de Firestore a la base local. Es la firma de
+/// [TicketSyncService.syncReservation]; los ViewModels la reciben así para
+/// poder probarlos sin Firebase.
+typedef SyncReservation = Future<void> Function({required String eventId, required String userId});
+
 /// Copies a reservation that already exists in Firestore into the local
 /// ticket/history cache. Firestore remains the authority for entry validation.
 class TicketSyncService {

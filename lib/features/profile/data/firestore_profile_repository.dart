@@ -31,6 +31,19 @@ class FirestoreProfileRepository {
     }
   }
 
+  /// Devuelve `participant`, `organizer` o `null` si la cuenta no tiene perfil.
+  Future<String?> roleOf(String userId) async {
+    try {
+      final profileDocument = await _firestore
+          .collection('users')
+          .doc(userId)
+          .get();
+      return profileDocument.data()?['role'] as String?;
+    } on FirebaseException catch (error) {
+      throw AppException(_messageFor(error.code), cause: error);
+    }
+  }
+
   String _messageFor(String code) => switch (code) {
     'permission-denied' => 'Firebase no permitió consultar o guardar estos datos. Revisa las reglas del proyecto.',
     'unavailable' => 'Firebase no está disponible. Comprueba tu conexión e inténtalo otra vez.',
