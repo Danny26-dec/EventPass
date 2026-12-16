@@ -1,22 +1,20 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/errors/error_message.dart';
 import '../../../core/session/current_user.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../favorites/data/eventpass_database.dart';
-import '../../favorites/data/favorite_events_repository.dart';
-import '../../tickets/data/digital_tickets_repository.dart';
-import '../../tickets/data/ticket_sync_service.dart';
 import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/responsive_content.dart';
-
+import '../../favorites/data/eventpass_database.dart';
+import '../../favorites/data/favorite_events_repository.dart';
+import '../../profile/data/firestore_profile_repository.dart';
+import '../../reservations/data/firestore_reservation_service.dart';
+import '../../tickets/data/digital_tickets_repository.dart';
+import '../../tickets/data/ticket_sync_service.dart';
 import '../data/firestore_event_repository.dart';
 import '../data/sample_events.dart';
-import '../domain/event.dart';
-import '../../reservations/data/firestore_reservation_service.dart';
+import 'event_detail_view_model.dart';
 
 class EventDetailScreen extends StatefulWidget {
   const EventDetailScreen({
@@ -32,170 +30,64 @@ class EventDetailScreen extends StatefulWidget {
 }
 
 class _EventDetailScreenState extends State<EventDetailScreen> {
-  bool _isReserving = false;
-  bool _isReserved = false;
-  bool _isFavorite = false;
-  bool _canReserve = false;
-  final _favorites = FavoriteEventsRepository(EventPassDatabase.instance);
-  // Se crea una sola vez para no volver a pedir el evento en cada setState.
-  late final Future<Event?> _eventFuture = widget.firebaseReady
-      ? FirestoreEventRepository(FirebaseFirestore.instance)
-            .fetchById(widget.eventId)
-      : Future.value(
-          sampleEvents.where((event) => event.id == widget.eventId).firstOrNull,
-        );
+  late final _viewModel = _createViewModel();
+
+  EventDetailViewModel _createViewModel() {
+    final firestore = widget.firebaseReady ? FirebaseFirestore.instance : null;
+    return EventDetailViewModel(
+      eventId: widget.eventId,
+      currentUserId: () => currentUserId(firebaseReady: widget.firebaseReady),
+      loadEvent: firestore == null
+          ? () async => sampleEvents
+                .where((event) => event.id == widget.eventId)
+                .firstOrNull
+          : () => FirestoreEventRepository(firestore).fetchById(widget.eventId),
+      favorites: FavoriteEventsRepository(EventPassDatabase.instance),
+      reservations: firestore == null
+          ? null
+          : FirestoreReservationService(firestore),
+      roleOf: firestore == null
+          ? (_) async => null
+          : FirestoreProfileRepository(firestore).roleOf,
+      syncTicket: firestore == null
+          ? null
+          : TicketSyncService(
+              firestore: firestore,
+              tickets: DigitalTicketsRepository(EventPassDatabase.instance),
+            ).syncReservation,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _refreshReservation();
-    _refreshFavorite();
+    _viewModel.load();
   }
 
-  Future<void> _refreshFavorite() async {
-    final userId = currentUserId(firebaseReady: widget.firebaseReady);
-    if (userId == null) return;
-    try {
-      final saved = await _favorites.contains(
-        userId: userId,
-        eventId: widget.eventId,
-      );
-      if (mounted) setState(() => _isFavorite = saved);
-    } catch (_) {
-      // Si SQLite falla, el detalle sigue visible y el corazón queda vacío.
-    }
-  }
-
-  Future<void> _toggleFavorite(Event event) async {
-    final userId = currentUserId(firebaseReady: widget.firebaseReady);
-    if (userId == null) {
-      _showMessage('Inicia sesión para guardar favoritos.');
-      return;
-    }
-    try {
-      if (_isFavorite) {
-        await _favorites.remove(userId: userId, eventId: event.id);
-      } else {
-        await _favorites.save(
-          FavoriteEventRecord.fromEvent(event, userId: userId),
-        );
-      }
-      if (!mounted) return;
-      setState(() => _isFavorite = !_isFavorite);
-      _showMessage(
-        _isFavorite
-            ? 'Guardado en tus favoritos.'
-            : 'Quitado de tus favoritos.',
-      );
-    } catch (error) {
-      if (mounted) {
-        _showMessage(
-          userMessage(error, fallback: 'No se pudo actualizar tus favoritos.'),
-        );
-      }
-    }
-  }
-
-  /// Copia la reserva de Firestore a la base local para mostrar la entrada
-  /// digital y el historial. Si falla, la reserva sigue siendo válida.
-  Future<void> _syncTicket(String userId) async {
-    try {
-      await TicketSyncService(
-        firestore: FirebaseFirestore.instance,
-        tickets: DigitalTicketsRepository(EventPassDatabase.instance),
-      ).syncReservation(eventId: widget.eventId, userId: userId);
-    } catch (_) {
-      if (mounted) {
-        _showMessage(
-          'Tu reserva está hecha, pero la entrada se actualizará cuando vuelvas a tener conexión.',
-        );
-      }
-    }
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
   }
 
   void _showMessage(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _refreshReservation() async {
-    if (!widget.firebaseReady) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      if (mounted) setState(() => _canReserve = true);
-      return;
-    }
-    try {
-      final profile = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get();
-      if (!mounted) return;
-      setState(() => _canReserve = profile.data()?['role'] == 'participant');
-      if (!_canReserve) return;
-      final status = await FirestoreReservationService(
-        FirebaseFirestore.instance,
-      ).statusFor(eventId: widget.eventId, userId: user.uid);
-      if (mounted) setState(() => _isReserved = status == 'reserved');
-    } catch (_) {
-      // The event details remain readable if reservation status is unavailable.
-    }
+  Future<void> _toggleFavorite() async {
+    final message = await _viewModel.toggleFavorite();
+    if (mounted) _showMessage(message);
   }
 
-  Future<void> _reserve() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Inicia sesión para reservar tu entrada.'),
-        ),
-      );
+  Future<void> _reserveOrCancel() async {
+    if (_viewModel.userId == null) {
+      _showMessage('Inicia sesión para reservar tu entrada.');
       context.push('/ingresar');
       return;
     }
-    setState(() => _isReserving = true);
-    try {
-      await FirestoreReservationService(FirebaseFirestore.instance)
-          .reserve(eventId: widget.eventId, userId: user.uid);
-      if (mounted) {
-        setState(() => _isReserved = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('¡Tu entrada gratuita quedó reservada!'),
-          ),
-        );
-      }
-      await _syncTicket(user.uid);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _isReserving = false);
-    }
-  }
-
-  Future<void> _cancelReservation() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    setState(() => _isReserving = true);
-    try {
-      await FirestoreReservationService(FirebaseFirestore.instance)
-          .cancel(eventId: widget.eventId, userId: user.uid);
-      if (mounted) {
-        setState(() => _isReserved = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Se canceló tu reserva.')));
-      }
-      await _syncTicket(user.uid);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _isReserving = false);
-    }
+    final message = _viewModel.isReserved
+        ? await _viewModel.cancelReservation()
+        : await _viewModel.reserve();
+    if (mounted) _showMessage(message);
   }
 
   @override
@@ -207,14 +99,14 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       ),
       body: ResponsiveContent(
         maxWidth: 760,
-        child: FutureBuilder<Event?>(
-          future: _eventFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
+        child: ListenableBuilder(
+          listenable: _viewModel,
+          builder: (context, _) {
+            if (_viewModel.isLoading) {
               return const Center(child: CircularProgressIndicator());
             }
-            final event = snapshot.data;
-            if (snapshot.hasError || event == null) {
+            final event = _viewModel.event;
+            if (_viewModel.loadFailed || event == null) {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
@@ -263,12 +155,14 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: _isFavorite
+                      tooltip: _viewModel.isFavorite
                           ? 'Quitar de favoritos'
                           : 'Guardar en favoritos',
-                      onPressed: () => _toggleFavorite(event),
+                      onPressed: _toggleFavorite,
                       icon: Icon(
-                        _isFavorite ? Icons.favorite : Icons.favorite_border,
+                        _viewModel.isFavorite
+                            ? Icons.favorite
+                            : Icons.favorite_border,
                         color: AppColors.accent,
                       ),
                     ),
@@ -306,25 +200,22 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed:
-                        !widget.firebaseReady || !_canReserve || _isReserving
+                    onPressed: !_viewModel.canReserve || _viewModel.isBusy
                         ? null
-                        : _isReserved
-                        ? _cancelReservation
-                        : _reserve,
-                    child: _isReserving
+                        : _reserveOrCancel,
+                    child: _viewModel.isBusy
                         ? const SizedBox.square(
                             dimension: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : Text(
-                            _isReserved
+                            _viewModel.isReserved
                                 ? 'Cancelar mi reserva'
                                 : 'Reservar entrada',
                           ),
                   ),
                 ),
-                if (_isReserved)
+                if (_viewModel.isReserved)
                   Center(
                     child: TextButton.icon(
                       onPressed: () => context.push('/mis-entradas'),

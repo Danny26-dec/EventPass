@@ -8,6 +8,8 @@ import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/responsive_content.dart';
 import '../../events/data/firestore_event_repository.dart';
 import '../../events/domain/event.dart';
+import '../../profile/data/firestore_profile_repository.dart';
+import 'organizer_dashboard_view_model.dart';
 
 class OrganizerDashboardScreen extends StatefulWidget {
   const OrganizerDashboardScreen({required this.firebaseReady, super.key});
@@ -19,34 +21,44 @@ class OrganizerDashboardScreen extends StatefulWidget {
 }
 
 class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
-  late Future<List<Event>> _events;
-  late Future<String?> _role;
+  // Sin Firebase no se crea: el panel solo muestra cómo configurarlo.
+  late final OrganizerDashboardViewModel? _viewModel = widget.firebaseReady
+      ? OrganizerDashboardViewModel(
+          userId: FirebaseAuth.instance.currentUser?.uid,
+          events: FirestoreEventRepository(FirebaseFirestore.instance),
+          roleOf: FirestoreProfileRepository(FirebaseFirestore.instance).roleOf,
+          signOut: FirebaseAuth.instance.signOut,
+        )
+      : null;
+
   @override
   void initState() {
     super.initState();
-    _reload();
+    _viewModel?.load();
   }
 
-  void _reload() {
-    final user = widget.firebaseReady
-        ? FirebaseAuth.instance.currentUser
-        : null;
-    _events = user == null
-        ? Future.value([])
-        : FirestoreEventRepository(FirebaseFirestore.instance)
-              .fetchOwned(user.uid);
-    _role = user == null
-        ? Future.value(null)
-        : FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get()
-              .then((snapshot) => snapshot.data()?['role'] as String?);
+  @override
+  void dispose() {
+    _viewModel?.dispose();
+    super.dispose();
   }
 
-  Future<void> _refreshAfter(Future<Object?> navigation) async {
-    await navigation;
-    if (mounted) setState(_reload);
+  void _showError(String? message) {
+    if (message != null && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  /// Al volver del formulario se recarga la lista para ver los cambios.
+  Future<void> _openAndReload(String location) async {
+    await context.push(location);
+    await _viewModel?.load();
+  }
+
+  Future<void> _signOut() async {
+    await _viewModel?.signOut();
+    if (mounted) context.go('/');
   }
 
   @override
@@ -57,113 +69,89 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
       actions: [
         IconButton(
           tooltip: 'Cerrar sesión',
-          onPressed: widget.firebaseReady
-              ? () async {
-                  await FirebaseAuth.instance.signOut();
-                  if (context.mounted) context.go('/');
-                }
-              : null,
+          onPressed: _viewModel == null ? null : _signOut,
           icon: const Icon(Icons.logout),
         ),
       ],
     ),
     floatingActionButton: FloatingActionButton.extended(
-      onPressed: widget.firebaseReady
-          ? () => _refreshAfter(context.push('/organizador/eventos/nuevo'))
-          : null,
+      onPressed: _viewModel == null
+          ? null
+          : () => _openAndReload('/organizador/eventos/nuevo'),
       icon: const Icon(Icons.add),
       label: const Text('Crear evento'),
     ),
-    body: ResponsiveContent(
-      maxWidth: 960,
-      child: FutureBuilder<String?>(
-        future: _role,
-        builder: (context, roleSnapshot) {
-          if (!widget.firebaseReady) {
-            return const _SetupMessage(
-              text: 'Conecta Firebase para gestionar tus eventos.',
-            );
-          }
-          if (FirebaseAuth.instance.currentUser == null) {
-            return Center(
-              child: FilledButton(
-                onPressed: () => context.push('/ingresar'),
-                child: const Text('Inicia sesión'),
-              ),
-            );
-          }
-          if (roleSnapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (roleSnapshot.hasError) {
-            return _SetupMessage(
-              text: 'No se pudo verificar tu rol: ${roleSnapshot.error}',
-            );
-          }
-          if (roleSnapshot.data != 'organizer') {
-            return const _SetupMessage(
-              text: 'El panel de organización está disponible únicamente para cuentas con el rol Organizador.',
-            );
-          }
-          return FutureBuilder<List<Event>>(
-            future: _events,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                return Center(child: Text(snapshot.error.toString()));
-              }
-              final events = snapshot.data ?? [];
-              if (events.isEmpty) {
-                return const _SetupMessage(
-                  text: 'Todavía no tienes eventos. Crea uno para empezar.',
-                );
-              }
-              return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
-                itemCount: events.length,
-                itemBuilder: (context, index) => _OrganizerEventTile(
-                  event: events[index],
-                  onEdit: () => _refreshAfter(
-                    context.push(
-                      '/organizador/eventos/${events[index].id}/editar',
-                    ),
-                  ),
-                  onParticipants: () => context.push(
-                    '/organizador/eventos/${events[index].id}/participantes',
-                  ),
-                  onTogglePublish: () => _runAction(
-                    () => FirestoreEventRepository(FirebaseFirestore.instance)
-                        .setPublished(
-                          eventId: events[index].id,
-                          published: events[index].status != 'published',
-                        ),
-                  ),
-                  onCancel: () => _runAction(
-                    () =>
-                        FirestoreEventRepository(FirebaseFirestore.instance)
-                            .cancelEvent(events[index].id),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    ),
+    body: ResponsiveContent(maxWidth: 960, child: _body()),
   );
 
-  Future<void> _runAction(Future<void> Function() action) async {
-    try {
-      await action();
-      if (mounted) setState(_reload);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+  Widget _body() {
+    final viewModel = _viewModel;
+    if (viewModel == null) {
+      return const _SetupMessage(
+        text: 'Conecta Firebase para gestionar tus eventos.',
+      );
     }
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        if (viewModel.needsLogin) {
+          return Center(
+            child: FilledButton(
+              onPressed: () => context.push('/ingresar'),
+              child: const Text('Inicia sesión'),
+            ),
+          );
+        }
+        if (viewModel.isLoading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final error = viewModel.errorMessage;
+        if (error != null) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _SetupMessage(text: error),
+                TextButton(
+                  onPressed: viewModel.load,
+                  child: const Text('Intentar de nuevo'),
+                ),
+              ],
+            ),
+          );
+        }
+        if (!viewModel.isOrganizer) {
+          return const _SetupMessage(
+            text: 'El panel de organización está disponible únicamente para cuentas con el rol Organizador.',
+          );
+        }
+        final events = viewModel.events;
+        if (events.isEmpty) {
+          return const _SetupMessage(
+            text: 'Todavía no tienes eventos. Crea uno para empezar.',
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
+          itemCount: events.length,
+          itemBuilder: (context, index) {
+            final Event event = events[index];
+            return _OrganizerEventTile(
+              event: event,
+              onEdit: () =>
+                  _openAndReload('/organizador/eventos/${event.id}/editar'),
+              onParticipants: () => context.push(
+                '/organizador/eventos/${event.id}/participantes',
+              ),
+              onTogglePublish: () async =>
+                  _showError(await viewModel.togglePublished(event)),
+              onCancel: () async =>
+                  _showError(await viewModel.cancelEvent(event)),
+            );
+          },
+        );
+      },
+    );
   }
 }
 

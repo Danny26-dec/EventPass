@@ -10,6 +10,7 @@ import '../data/sample_events.dart';
 import '../data/firestore_event_repository.dart';
 import '../domain/event.dart';
 import 'event_category_chips.dart';
+import 'event_list_view_model.dart';
 
 class PopularEventsScreen extends StatefulWidget {
   const PopularEventsScreen({required this.firebaseReady, super.key});
@@ -21,17 +22,17 @@ class PopularEventsScreen extends StatefulWidget {
 
 class _PopularEventsScreenState extends State<PopularEventsScreen>
     with RouteAware {
-  String _category = 'Todo';
-  String _query = '';
-  late Future<List<Event>> _events;
+  late final _events = EventListViewModel(
+    loadEvents: widget.firebaseReady
+        ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished
+        : () async => sampleEvents,
+  );
   ModalRoute<void>? _subscribedRoute;
 
   @override
   void initState() {
     super.initState();
-    _events = widget.firebaseReady
-        ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished()
-        : Future.value(sampleEvents);
+    _events.load();
   }
 
   @override
@@ -45,17 +46,14 @@ class _PopularEventsScreenState extends State<PopularEventsScreen>
     }
   }
 
+  /// Al volver de otra pantalla se recargan los eventos.
   @override
-  void didPopNext() {
-    setState(() {
-      _events = FirestoreEventRepository(FirebaseFirestore.instance)
-          .fetchPublished();
-    });
-  }
+  void didPopNext() => _events.load();
 
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _events.dispose();
     super.dispose();
   }
 
@@ -68,101 +66,86 @@ class _PopularEventsScreenState extends State<PopularEventsScreen>
       ),
       body: ResponsiveContent(
         maxWidth: 820,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          children: [
-            const Text(
-              'Encuentra un plan para ti',
-              style: TextStyle(color: AppColors.muted),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              onChanged: (value) => setState(() => _query = value.trim()),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Nombre o lugar',
+        child: ListenableBuilder(
+          listenable: _events,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            children: [
+              const Text(
+                'Encuentra un plan para ti',
+                style: TextStyle(color: AppColors.muted),
               ),
-            ),
-            const SizedBox(height: 14),
-            EventCategoryChips(
-              selected: _category,
-              onSelected: (category) => setState(() => _category = category),
-            ),
-            const SizedBox(height: 18),
-            if (!widget.firebaseReady)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Catálogo de muestra',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+              const SizedBox(height: 16),
+              TextField(
+                onChanged: _events.search,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Nombre o lugar',
                 ),
               ),
-            FutureBuilder<List<Event>>(
-              future: _events,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Padding(
-                    padding: EdgeInsets.only(top: 48),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snapshot.hasError) {
-                  return Column(
-                    children: [
-                      Text(
-                        snapshot.error.toString(),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: AppColors.muted),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => setState(
-                          () => _events = FirestoreEventRepository(
-                            FirebaseFirestore.instance,
-                          ).fetchPublished(),
-                        ),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Reintentar'),
-                      ),
-                    ],
-                  );
-                }
-                final visibleEvents = (snapshot.data ?? []).where((event) {
-                  final matchesCategory = EventCategoryChips.matches(
-                    _category,
-                    event.category,
-                  );
-                  final matchesSearch =
-                      event.title.toLowerCase().contains(
-                        _query.toLowerCase(),
-                      ) ||
-                      event.venue.toLowerCase().contains(_query.toLowerCase());
-                  return matchesCategory && matchesSearch;
-                }).toList();
-                if (visibleEvents.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.only(top: 48),
-                    child: Center(
-                      child: Text(
-                        'No hay eventos publicados que coincidan con esta búsqueda y categoría.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                    ),
-                  );
-                }
-                return Column(
-                  children: [
-                    for (final event in visibleEvents)
-                      _EventListCard(event: event),
-                  ],
-                );
-              },
-            ),
-          ],
+              const SizedBox(height: 14),
+              EventCategoryChips(
+                selected: _events.category,
+                onSelected: _events.selectCategory,
+              ),
+              const SizedBox(height: 18),
+              if (!widget.firebaseReady)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Catálogo de muestra',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+                ),
+              ..._results(),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  List<Widget> _results() {
+    if (_events.isLoading) {
+      return const [
+        Padding(
+          padding: EdgeInsets.only(top: 48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    final error = _events.errorMessage;
+    if (error != null) {
+      return [
+        Text(
+          error,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.muted),
+        ),
+        TextButton.icon(
+          onPressed: _events.load,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Reintentar'),
+        ),
+      ];
+    }
+    final visibleEvents = _events.visibleEvents;
+    if (visibleEvents.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.only(top: 48),
+          child: Center(
+            child: Text(
+              'No hay eventos publicados que coincidan con esta búsqueda y categoría.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [for (final event in visibleEvents) _EventListCard(event: event)];
   }
 }
 

@@ -1,16 +1,35 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
-import '../data/firestore_profile_repository.dart';
+import '../../../core/errors/error_message.dart';
 import '../domain/account_profile.dart';
 
+/// Estado de "Mi cuenta": los datos del perfil y el cierre de sesión.
 class ProfileViewModel extends ChangeNotifier {
-  ProfileViewModel(this._repository, this.user);
+  ProfileViewModel({required this._loadProfile, required this._signOut});
 
-  final FirestoreProfileRepository _repository;
-  final User user;
+  final Future<AccountProfile> Function() _loadProfile;
+  final Future<void> Function() _signOut;
 
-  Future<AccountProfile> load() => _repository.fetch(user);
+  AccountProfile? profile;
+  bool isLoading = false;
+  String? errorMessage;
 
-  Future<void> signOut() => FirebaseAuth.instance.signOut();
+  Future<void> load() async {
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      profile = await _loadProfile();
+    } catch (error) {
+      errorMessage = userMessage(
+        error,
+        fallback: 'No se pudieron cargar los datos de tu cuenta.',
+      );
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> signOut() => _signOut();
 }

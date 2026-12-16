@@ -10,6 +10,7 @@ import '../data/firestore_event_repository.dart';
 import '../data/sample_events.dart';
 import '../domain/event.dart';
 import 'event_category_chips.dart';
+import 'event_list_view_model.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({required this.firebaseReady, super.key});
@@ -20,14 +21,17 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with RouteAware {
-  String _category = 'Todo';
-  late Future<List<Event>> _events;
+  late final _events = EventListViewModel(
+    loadEvents: widget.firebaseReady
+        ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished
+        : () async => sampleEvents,
+  );
   ModalRoute<void>? _subscribedRoute;
 
   @override
   void initState() {
     super.initState();
-    _events = _loadEvents();
+    _events.load();
   }
 
   @override
@@ -41,68 +45,69 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
   }
 
+  /// Al volver de otra pantalla se recargan los eventos.
   @override
-  void didPopNext() {
-    setState(() {
-      _events = _loadEvents();
-    });
-  }
+  void didPopNext() => _events.load();
 
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _events.dispose();
     super.dispose();
   }
-
-  Future<List<Event>> _loadEvents() => widget.firebaseReady
-      ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished()
-      : Future.value(sampleEvents);
 
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: ResponsiveContent(
         maxWidth: 900,
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              sliver: SliverToBoxAdapter(child: _header(context)),
-            ),
-            if (!widget.firebaseReady)
+        child: ListenableBuilder(
+          listenable: _events,
+          builder: (context, _) => CustomScrollView(
+            slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                sliver: SliverToBoxAdapter(child: _sampleNotice()),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                sliver: SliverToBoxAdapter(child: _header(context)),
               ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-              sliver: SliverToBoxAdapter(child: _intro(context)),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              sliver: SliverToBoxAdapter(child: _categories()),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
-              sliver: SliverToBoxAdapter(
-                child: _sectionTitle(context, 'Próximos eventos', 'Ver todos'),
+              if (!widget.firebaseReady)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  sliver: SliverToBoxAdapter(child: _sampleNotice()),
+                ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                sliver: SliverToBoxAdapter(child: _intro(context)),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              sliver: SliverToBoxAdapter(child: _featuredList(context)),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
-              sliver: SliverToBoxAdapter(
-                child: _sectionTitle(context, 'Para descubrir', 'Explorar'),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                sliver: SliverToBoxAdapter(child: _categories()),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 34),
-              sliver: SliverToBoxAdapter(child: _popularRow(context)),
-            ),
-          ],
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
+                sliver: SliverToBoxAdapter(
+                  child: _sectionTitle(
+                    context,
+                    'Próximos eventos',
+                    'Ver todos',
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                sliver: SliverToBoxAdapter(child: _featuredList(context)),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
+                sliver: SliverToBoxAdapter(
+                  child: _sectionTitle(context, 'Para descubrir', 'Explorar'),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 34),
+                sliver: SliverToBoxAdapter(child: _popularRow(context)),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -218,8 +223,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   );
 
   Widget _categories() => EventCategoryChips(
-    selected: _category,
-    onSelected: (category) => setState(() => _category = category),
+    selected: _events.category,
+    onSelected: _events.selectCategory,
   );
 
   Widget _sectionTitle(BuildContext context, String title, String action) =>
@@ -239,57 +244,48 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         ],
       );
 
-  Widget _featuredList(BuildContext context) => FutureBuilder<List<Event>>(
-    future: _events,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const Center(
-          child: Padding(
-            padding: EdgeInsets.all(32),
-            child: CircularProgressIndicator(),
-          ),
-        );
-      }
-      if (snapshot.hasError) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.elevated,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                snapshot.error.toString(),
-                style: const TextStyle(color: AppColors.muted),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _events = _loadEvents()),
-                child: const Text('Intentar de nuevo'),
-              ),
-            ],
-          ),
-        );
-      }
-      final events = (snapshot.data ?? [])
-          .where(
-            (event) => EventCategoryChips.matches(_category, event.category),
-          )
-          .toList();
-      if (events.isEmpty) {
-        return const Text(
-          'Aún no hay eventos publicados. Cuando se publique uno, aparecerá aquí.',
-          style: TextStyle(color: AppColors.muted),
-        );
-      }
-      return Column(
-        children: [
-          for (final event in events.take(2)) _featuredCard(context, event),
-        ],
+  Widget _featuredList(BuildContext context) {
+    if (_events.isLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(),
+        ),
       );
-    },
-  );
+    }
+    final error = _events.errorMessage;
+    if (error != null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.elevated,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(error, style: const TextStyle(color: AppColors.muted)),
+            TextButton(
+              onPressed: _events.load,
+              child: const Text('Intentar de nuevo'),
+            ),
+          ],
+        ),
+      );
+    }
+    final events = _events.visibleEvents;
+    if (events.isEmpty) {
+      return const Text(
+        'Aún no hay eventos publicados. Cuando se publique uno, aparecerá aquí.',
+        style: TextStyle(color: AppColors.muted),
+      );
+    }
+    return Column(
+      children: [
+        for (final event in events.take(2)) _featuredCard(context, event),
+      ],
+    );
+  }
 
   Widget _featuredCard(BuildContext context, Event event) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
@@ -367,54 +363,51 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     ),
   );
 
-  Widget _popularRow(BuildContext context) => FutureBuilder<List<Event>>(
-    future: _events,
-    builder: (context, snapshot) {
-      final events = snapshot.data ?? const <Event>[];
-      return SizedBox(
-        height: 185,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: events.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (context, index) => SizedBox(
-            width: 205,
-            child: InkWell(
-              onTap: () => context.push('/eventos/${events[index].id}'),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _eventImage(events[index].imageUrl),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Color(0xDD160D2B)],
-                        ),
+  Widget _popularRow(BuildContext context) {
+    final events = _events.events;
+    return SizedBox(
+      height: 185,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: events.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) => SizedBox(
+          width: 205,
+          child: InkWell(
+            onTap: () => context.push('/eventos/${events[index].id}'),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _eventImage(events[index].imageUrl),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xDD160D2B)],
                       ),
                     ),
-                    Positioned(
-                      left: 12,
-                      bottom: 13,
-                      right: 12,
-                      child: Text(
-                        events[index].title,
-                        maxLines: 2,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
+                  ),
+                  Positioned(
+                    left: 12,
+                    bottom: 13,
+                    right: 12,
+                    child: Text(
+                      events[index].title,
+                      maxLines: 2,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   Widget _eventImage(String url) => Image.network(
     url,
