@@ -3,10 +3,14 @@ import 'dart:typed_data';
 import 'package:eventpass/core/errors/app_exception.dart';
 import 'package:eventpass/features/favorites/data/eventpass_database.dart';
 import 'package:eventpass/features/favorites/data/favorite_events_repository.dart';
+import 'package:eventpass/features/events/domain/event.dart';
 import 'package:eventpass/features/favorites/presentation/favorites_screen.dart';
+import 'package:eventpass/features/favorites/presentation/favorites_view_model.dart';
+import 'package:eventpass/features/map/presentation/event_map_view_model.dart';
 import 'package:eventpass/features/media/data/cloudinary_uploader.dart';
 import 'package:eventpass/features/tickets/data/digital_tickets_repository.dart';
 import 'package:eventpass/features/tickets/presentation/digital_ticket_card.dart';
+import 'package:eventpass/features/tickets/presentation/my_tickets_view_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -149,6 +153,79 @@ void main() {
         upload(CloudinaryUploader(client: client)),
         throwsA(isA<AppException>().having((e) => e.message, 'message', contains('HTTP 400'))),
       );
+    });
+  });
+
+  group('ViewModels de Romina', () {
+    test('FavoritesViewModel carga y quita favoritos de la cuenta', () async {
+      final repository = FavoriteEventsRepository(database);
+      await repository.save(_favorite('ana', 'festival-colores'));
+      final viewModel = FavoritesViewModel(userId: 'ana', repository: repository);
+
+      await viewModel.load();
+      expect(viewModel.favorites.single.eventId, 'festival-colores');
+
+      expect(await viewModel.remove(viewModel.favorites.single), isNull);
+      expect(viewModel.favorites, isEmpty);
+      expect(await repository.listFor('ana'), isEmpty);
+    });
+
+    test('FavoritesViewModel pide iniciar sesión si no hay cuenta', () async {
+      final viewModel = FavoritesViewModel(userId: null, repository: FavoriteEventsRepository(database));
+      await viewModel.load();
+      expect(viewModel.needsLogin, isTrue);
+      expect(viewModel.favorites, isEmpty);
+    });
+
+    test('EventMapViewModel deja solo eventos con ubicación y recuerda el seleccionado', () async {
+      Event event(String id, {double? latitude, double? longitude}) => Event(
+            id: id, title: id, category: 'Música', description: '', imageUrl: 'https://example.com/$id.jpg', venue: 'La Paz',
+            startsAt: DateTime(2026, 12, 20), capacity: 10, reservedCount: 0, latitude: latitude, longitude: longitude,
+          );
+      final viewModel = EventMapViewModel(loadEvents: () async => [event('con-mapa', latitude: -16.5, longitude: -68.1), event('sin-mapa')]);
+
+      await viewModel.load();
+      expect(viewModel.mappedEvents.map((e) => e.id), ['con-mapa']);
+
+      viewModel.select(viewModel.mappedEvents.first);
+      expect(viewModel.selected?.id, 'con-mapa');
+      viewModel.select(null);
+      expect(viewModel.selected, isNull);
+    });
+
+    test('EventMapViewModel avisa cuando no se pudieron cargar los eventos', () async {
+      final viewModel = EventMapViewModel(loadEvents: () async => throw Exception('sin red'));
+      await viewModel.load();
+      expect(viewModel.loadFailed, isTrue);
+    });
+
+    test('MyTicketsViewModel muestra el historial y marca sin conexión si falla la sincronización', () async {
+      final tickets = DigitalTicketsRepository(database);
+      await tickets.cacheReservation(_ticket(userId: 'ana'));
+      final viewModel = MyTicketsViewModel(
+        userId: 'ana',
+        tickets: tickets,
+        syncReservation: ({required eventId, required userId}) async => throw Exception('sin red'),
+      );
+
+      await viewModel.load();
+      expect(viewModel.tickets.single.eventTitle, 'Festival de Colores');
+      expect(viewModel.offline, isTrue);
+      expect(viewModel.loadFailed, isFalse);
+    });
+
+    test('MyTicketsViewModel aplica el estado que llega de Firestore', () async {
+      final tickets = DigitalTicketsRepository(database);
+      await tickets.cacheReservation(_ticket(userId: 'ana'));
+      final viewModel = MyTicketsViewModel(
+        userId: 'ana',
+        tickets: tickets,
+        syncReservation: ({required eventId, required userId}) => tickets.updateStatus(eventId: eventId, userId: userId, status: 'cancelled'),
+      );
+
+      await viewModel.load();
+      expect(viewModel.tickets.single.status, 'cancelled');
+      expect(viewModel.offline, isFalse);
     });
   });
 

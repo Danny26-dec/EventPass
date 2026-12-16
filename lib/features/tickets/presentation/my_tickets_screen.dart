@@ -8,10 +8,10 @@ import '../../favorites/data/eventpass_database.dart';
 import '../data/digital_tickets_repository.dart';
 import '../data/ticket_sync_service.dart';
 import 'digital_ticket_card.dart';
+import 'my_tickets_view_model.dart';
 
 /// Entradas digitales e historial de inscripciones de la cuenta activa.
-/// Muestra la copia local (SQLite) y la actualiza con Firestore, que es la
-/// fuente oficial del estado de cada reserva.
+/// La lógica de carga y sincronización está en [MyTicketsViewModel].
 class MyTicketsScreen extends StatefulWidget {
   const MyTicketsScreen({required this.firebaseReady, super.key});
   final bool firebaseReady;
@@ -21,68 +21,62 @@ class MyTicketsScreen extends StatefulWidget {
 }
 
 class _MyTicketsScreenState extends State<MyTicketsScreen> {
-  final _tickets = DigitalTicketsRepository(EventPassDatabase.instance);
-  late final String? _userId = widget.firebaseReady ? currentUserId(firebaseReady: true) : null;
-  late Future<_TicketsResult> _result = _load();
+  // Sin Firebase no se crea: cada entrada depende de una reserva real.
+  late final MyTicketsViewModel? _viewModel = widget.firebaseReady ? _createViewModel() : null;
 
-  Future<_TicketsResult> _load() async {
-    final userId = _userId;
-    if (userId == null) return const _TicketsResult([], offline: false);
-    final cached = await _tickets.historyFor(userId);
-    final sync = TicketSyncService(firestore: FirebaseFirestore.instance, tickets: _tickets);
-    var offline = false;
-    for (final ticket in cached) {
-      try {
-        await sync.syncReservation(eventId: ticket.eventId, userId: userId);
-      } catch (_) {
-        offline = true;
-      }
-    }
-    return _TicketsResult(await _tickets.historyFor(userId), offline: offline);
+  MyTicketsViewModel _createViewModel() {
+    final tickets = DigitalTicketsRepository(EventPassDatabase.instance);
+    return MyTicketsViewModel(
+      userId: currentUserId(firebaseReady: true),
+      tickets: tickets,
+      syncReservation: TicketSyncService(firestore: FirebaseFirestore.instance, tickets: tickets).syncReservation,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _viewModel?.load();
+  }
+
+  @override
+  void dispose() {
+    _viewModel?.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget body;
-    if (!widget.firebaseReady) {
-      body = const _Notice('Las entradas digitales se habilitan al conectar Firebase, porque cada entrada depende de una reserva real.');
-    } else if (_userId == null) {
-      body = _Notice('Inicia sesión para ver tus entradas.', action: FilledButton(onPressed: () => context.push('/ingresar'), child: const Text('Iniciar sesión')));
-    } else {
-      body = FutureBuilder<_TicketsResult>(
-        future: _result,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) {
-            return _Notice('No se pudo leer tu historial.', action: TextButton(onPressed: () => setState(() { _result = _load(); }), child: const Text('Intentar de nuevo')));
-          }
-          final result = snapshot.data!;
-          if (result.tickets.isEmpty) return const _Notice('Todavía no tienes reservas. Cuando reserves un evento, tu entrada aparecerá aquí.');
-          return RefreshIndicator(
-            onRefresh: () async {
-              setState(() { _result = _load(); });
-              await _result;
-            },
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
-              if (result.offline)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text('Sin conexión: se muestran los datos guardados en el teléfono.', style: TextStyle(color: AppColors.muted, fontSize: 14.5)),
-                ),
-              for (final ticket in result.tickets) Padding(padding: const EdgeInsets.only(bottom: 14), child: DigitalTicketCard(ticket: ticket)),
-            ]),
-          );
-        },
-      );
-    }
-    return Scaffold(appBar: AppBar(title: const Text('Mis entradas')), body: body);
+    final viewModel = _viewModel;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mis entradas')),
+      body: viewModel == null
+          ? const _Notice('Las entradas digitales se habilitan al conectar Firebase, porque cada entrada depende de una reserva real.')
+          : ListenableBuilder(listenable: viewModel, builder: (context, _) => _body(viewModel)),
+    );
   }
-}
 
-class _TicketsResult {
-  const _TicketsResult(this.tickets, {required this.offline});
-  final List<DigitalTicket> tickets;
-  final bool offline;
+  Widget _body(MyTicketsViewModel viewModel) {
+    if (viewModel.needsLogin) {
+      return _Notice('Inicia sesión para ver tus entradas.', action: FilledButton(onPressed: () => context.push('/ingresar'), child: const Text('Iniciar sesión')));
+    }
+    if (viewModel.isLoading) return const Center(child: CircularProgressIndicator());
+    if (viewModel.loadFailed) {
+      return _Notice('No se pudo leer tu historial.', action: TextButton(onPressed: viewModel.load, child: const Text('Intentar de nuevo')));
+    }
+    if (viewModel.tickets.isEmpty) return const _Notice('Todavía no tienes reservas. Cuando reserves un evento, tu entrada aparecerá aquí.');
+    return RefreshIndicator(
+      onRefresh: () => viewModel.load(showSpinner: false),
+      child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
+        if (viewModel.offline)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text('Sin conexión: se muestran los datos guardados en el teléfono.', style: TextStyle(color: AppColors.muted, fontSize: 14.5)),
+          ),
+        for (final ticket in viewModel.tickets) Padding(padding: const EdgeInsets.only(bottom: 14), child: DigitalTicketCard(ticket: ticket)),
+      ]),
+    );
+  }
 }
 
 class _Notice extends StatelessWidget {
