@@ -9,21 +9,24 @@ class AuthViewModel extends ChangeNotifier {
   final AuthRepository _repository;
   bool isLoading = false;
   String? errorMessage;
+  String? role;
 
-  Future<bool> signIn(String email, String password) => _run(
-        () => _repository.signIn(email: email, password: password),
-      );
+  String get landingPath => role == 'organizer' ? '/organizador' : '/inicio';
 
-  Future<bool> register(String email, String password) => _run(
-        () => _repository.register(email: email, password: password),
-      );
+  Future<bool> signIn(String email, String password) =>
+      _run(() => _repository.signIn(email: email, password: password));
 
-  Future<bool> _run(Future<void> Function() action) async {
+  Future<bool> register(String email, String password, String role) => _run(
+    () => _repository.register(email: email, password: password, role: role),
+  );
+
+  Future<bool> _run(Future<String> Function() action) async {
     isLoading = true;
     errorMessage = null;
+    role = null;
     notifyListeners();
     try {
-      await action();
+      role = await action();
       return true;
     } on AppException catch (error) {
       errorMessage = error.message;

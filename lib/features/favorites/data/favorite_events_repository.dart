@@ -4,16 +4,26 @@ import '../../events/domain/event.dart';
 import 'eventpass_database.dart';
 
 class FavoriteEventRecord {
-  const FavoriteEventRecord({required this.userId, required this.eventId, required this.title, required this.imageUrl, required this.venue, required this.startsAt});
+  const FavoriteEventRecord({
+    required this.userId,
+    required this.eventId,
+    required this.title,
+    required this.imageUrl,
+    required this.venue,
+    required this.startsAt,
+  });
 
-  factory FavoriteEventRecord.fromEvent(Event event, {required String userId}) => FavoriteEventRecord(
-        userId: userId,
-        eventId: event.id,
-        title: event.title,
-        imageUrl: event.imageUrl,
-        venue: event.venue,
-        startsAt: event.startsAt,
-      );
+  factory FavoriteEventRecord.fromEvent(
+    Event event, {
+    required String userId,
+  }) => FavoriteEventRecord(
+    userId: userId,
+    eventId: event.id,
+    title: event.title,
+    imageUrl: event.imageUrl,
+    venue: event.venue,
+    startsAt: event.startsAt,
+  );
 
   final String userId;
   final String eventId;
@@ -23,16 +33,17 @@ class FavoriteEventRecord {
   final DateTime startsAt;
 
   Map<String, Object?> toRow() => {
-        'user_id': userId,
-        'event_id': eventId,
-        'title': title,
-        'image_url': imageUrl,
-        'venue': venue,
-        'starts_at': startsAt.toIso8601String(),
-        'saved_at': DateTime.now().toIso8601String(),
-      };
+    'user_id': userId,
+    'event_id': eventId,
+    'title': title,
+    'image_url': imageUrl,
+    'venue': venue,
+    'starts_at': startsAt.toIso8601String(),
+    'saved_at': DateTime.now().toIso8601String(),
+  };
 
-  factory FavoriteEventRecord.fromRow(Map<String, Object?> row) => FavoriteEventRecord(
+  factory FavoriteEventRecord.fromRow(Map<String, Object?> row) =>
+      FavoriteEventRecord(
         userId: row['user_id']! as String,
         eventId: row['event_id']! as String,
         title: row['title']! as String,
@@ -50,23 +61,45 @@ class FavoriteEventsRepository {
 
   Future<void> save(FavoriteEventRecord event) async {
     final db = await _database.database;
-    await db.insert('favorite_events', event.toRow(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'favorite_events',
+      event.toRow(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<void> remove({required String userId, required String eventId}) async {
     final db = await _database.database;
-    await db.delete('favorite_events', where: 'user_id = ? AND event_id = ?', whereArgs: [userId, eventId]);
+    await db.delete(
+      'favorite_events',
+      where: 'user_id = ? AND event_id = ?',
+      whereArgs: [userId, eventId],
+    );
   }
 
-  Future<bool> contains({required String userId, required String eventId}) async {
+  Future<bool> contains({
+    required String userId,
+    required String eventId,
+  }) async {
     final db = await _database.database;
-    final rows = await db.query('favorite_events', columns: ['event_id'], where: 'user_id = ? AND event_id = ?', whereArgs: [userId, eventId], limit: 1);
+    final rows = await db.query(
+      'favorite_events',
+      columns: ['event_id'],
+      where: 'user_id = ? AND event_id = ?',
+      whereArgs: [userId, eventId],
+      limit: 1,
+    );
     return rows.isNotEmpty;
   }
 
   Future<List<FavoriteEventRecord>> listFor(String userId) async {
     final db = await _database.database;
-    final rows = await db.query('favorite_events', where: 'user_id = ?', whereArgs: [userId], orderBy: 'saved_at DESC');
+    final rows = await db.query(
+      'favorite_events',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'saved_at DESC',
+    );
     return rows.map(FavoriteEventRecord.fromRow).toList();
   }
 }

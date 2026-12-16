@@ -2,6 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function isParticipant() {
+      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'participant';
+    }
     function isOrganizer() { return signedIn() && resource.data.organizerId == request.auth.uid; }
     function reservationPath(eventId, userId) {
       return /databases/$(database)/documents/events/$(eventId)/reservations/$(userId);
@@ -9,7 +12,7 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow create: if signedIn() && request.auth.uid == userId
-        && request.resource.data.role == 'participant'
+        && request.resource.data.role in ['participant', 'organizer']
         && request.resource.data.keys().hasOnly(['email', 'role', 'createdAt']);
       allow read: if signedIn() && request.auth.uid == userId;
       allow update: if signedIn() && request.auth.uid == userId
@@ -33,42 +36,46 @@ service cloud.firestore {
           'title', 'category', 'description', 'imageUrl', 'venue', 'startsAt',
           'capacity', 'latitude', 'longitude', 'status'
         ])
+        && request.resource.data.capacity is int
+        && request.resource.data.capacity > 0
         && request.resource.data.capacity >= resource.data.reservedCount
         && request.resource.data.status in ['draft', 'published', 'cancelled']
-        || signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
+        || (isParticipant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
           && request.resource.data.reservedCount == resource.data.reservedCount + 1
           && resource.data.status == 'published'
           && request.resource.data.reservedCount <= resource.data.capacity
           && existsAfter(reservationPath(eventId, request.auth.uid))
           && getAfter(reservationPath(eventId, request.auth.uid)).data.status == 'reserved'
-          && getAfter(reservationPath(eventId, request.auth.uid)).data.userId == request.auth.uid
-        || signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
+          && getAfter(reservationPath(eventId, request.auth.uid)).data.userId == request.auth.uid)
+        || (isParticipant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
           && request.resource.data.reservedCount == resource.data.reservedCount - 1
+          && resource.data.reservedCount > 0
           && existsAfter(reservationPath(eventId, request.auth.uid))
           && getAfter(reservationPath(eventId, request.auth.uid)).data.status == 'cancelled'
-          && get(reservationPath(eventId, request.auth.uid)).data.status == 'reserved';
+          && get(reservationPath(eventId, request.auth.uid)).data.status == 'reserved');
       allow delete: if isOrganizer() && resource.data.reservedCount == 0;
 
       match /reservations/{userId} {
         allow read: if signedIn() && (request.auth.uid == userId || get(/databases/$(database)/documents/events/$(eventId)).data.organizerId == request.auth.uid);
-        allow create: if signedIn() && request.auth.uid == userId
+        allow create: if isParticipant() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['userId', 'eventId', 'status', 'reservedAt'])
           && request.resource.data.userId == userId
           && request.resource.data.eventId == eventId
           && request.resource.data.status == 'reserved'
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
             == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount + 1;
-        allow update: if signedIn() && request.auth.uid == userId
+        allow update: if isParticipant() && request.auth.uid == userId
           && resource.data.status == 'cancelled'
           && request.resource.data.status == 'reserved'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'eventId', 'status', 'reservedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'eventId', 'status', 'reservedAt', 'cancelledAt'])
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
             == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount + 1
-          || signedIn() && request.auth.uid == userId
+          || (isParticipant() && request.auth.uid == userId
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.reservedCount
-            == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount - 1;
+            == get(/databases/$(database)/documents/events/$(eventId)).data.reservedCount - 1);
         allow delete: if false;
       }
     }

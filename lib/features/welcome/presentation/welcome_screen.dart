@@ -43,7 +43,7 @@ class WelcomeScreen extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: () => context.go('/inicio'),
+                      onPressed: () => context.push('/inicio'),
                         child: const Text('Explorar eventos'),
                       ),
                     ),

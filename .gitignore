@@ -1,6 +1,8 @@
 # Miscellaneous
 *.class
 *.lock
+!test/firestore_rules/package-lock.json
+node_modules/
 !pubspec.lock
 *.log
 *.pyc

@@ -1,0 +1,232 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_back_button.dart';
+import '../../../core/widgets/responsive_content.dart';
+import '../data/firestore_profile_repository.dart';
+import '../domain/account_profile.dart';
+import 'profile_view_model.dart';
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({required this.firebaseReady, super.key});
+
+  final bool firebaseReady;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final ProfileViewModel? _viewModel =
+      widget.firebaseReady && FirebaseAuth.instance.currentUser != null
+      ? ProfileViewModel(
+          FirestoreProfileRepository(FirebaseFirestore.instance),
+          FirebaseAuth.instance.currentUser!,
+        )
+      : null;
+  late Future<AccountProfile>? _profile = _viewModel?.load();
+
+  @override
+  void dispose() {
+    _viewModel?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signOut() async {
+    await _viewModel?.signOut();
+    if (mounted) context.go('/');
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: const AppBackButton(fallbackLocation: '/inicio'),
+      title: const Text('Mi cuenta'),
+    ),
+    body: ResponsiveContent(maxWidth: 620, child: _readyBody(context)),
+  );
+
+  Widget _readyBody(BuildContext context) {
+    if (!widget.firebaseReady) {
+      return const _MessageCard(
+        text: 'Firebase no está disponible en esta ejecución.',
+      );
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.account_circle_outlined,
+                size: 54,
+                color: AppColors.accent,
+              ),
+              const SizedBox(height: 16),
+              const Text('Inicia sesión para consultar tu perfil.'),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () => context.push('/ingresar'),
+                child: const Text('Iniciar sesión'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return FutureBuilder<AccountProfile>(
+      future: _profile,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _MessageCard(
+            text:
+                'No se pudieron cargar los datos de tu cuenta.\n${snapshot.error}',
+            action: TextButton.icon(
+              onPressed: () => setState(() => _profile = _viewModel!.load()),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          );
+        }
+        final profile = snapshot.data!;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+          children: [
+            CircleAvatar(
+              radius: 38,
+              backgroundColor: AppColors.elevated,
+              child: Text(
+                (profile.displayName?.trim().isNotEmpty == true
+                        ? profile.displayName!.trim()[0]
+                        : profile.email.isNotEmpty
+                        ? profile.email[0]
+                        : 'E')
+                    .toUpperCase(),
+                style: const TextStyle(
+                  color: AppColors.accent,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              profile.displayName?.trim().isNotEmpty == true
+                  ? profile.displayName!
+                  : 'Tu perfil EventPass',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 24),
+            _ProfileInfoRow(
+              icon: Icons.email_outlined,
+              label: 'Correo',
+              value: profile.email,
+            ),
+            const SizedBox(height: 12),
+            _ProfileInfoRow(
+              icon: Icons.badge_outlined,
+              label: 'Rol',
+              value: profile.roleLabel,
+            ),
+            const SizedBox(height: 24),
+            if (profile.role == 'organizer') ...[
+              FilledButton.icon(
+                onPressed: () => context.push('/organizador'),
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('Abrir panel de organización'),
+              ),
+            ] else if (profile.role == 'participant') ...[
+              const _MessageCard(
+                text: 'Tu cuenta tiene el rol Participante. Puedes consultar eventos publicados y gestionar tus entradas.',
+              ),
+            ] else ...[
+              const _MessageCard(
+                text: 'No se pudo verificar un rol válido para esta cuenta. Cierra sesión e inténtalo nuevamente.',
+              ),
+            ],
+            const SizedBox(height: 22),
+            TextButton.icon(
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout),
+              label: const Text('Cerrar sesión'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProfileInfoRow extends StatelessWidget {
+  const _ProfileInfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: AppColors.elevated,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, color: AppColors.accent),
+        const SizedBox(width: 12),
+        Text('$label  ', style: const TextStyle(color: AppColors.muted)),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _MessageCard extends StatelessWidget {
+  const _MessageCard({required this.text, this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.elevated,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.text, height: 1.45),
+        ),
+        if (action != null) ...[const SizedBox(height: 8), action!],
+      ],
+    ),
+  );
+}
