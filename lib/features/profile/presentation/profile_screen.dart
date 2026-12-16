@@ -151,7 +151,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               value: profile.roleLabel,
             ),
             const SizedBox(height: 24),
-            if (profile.role == 'organizer') ...[
+            if (profile.role == 'admin') ...[
+              FilledButton.icon(
+                onPressed: () => context.push('/admin'),
+                icon: const Icon(Icons.admin_panel_settings_outlined),
+                label: const Text('Abrir panel de administración'),
+              ),
+            ] else if (profile.role == 'organizer') ...[
               FilledButton.icon(
                 onPressed: () => context.push('/organizador'),
                 icon: const Icon(Icons.event_available_outlined),

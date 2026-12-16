@@ -71,7 +71,7 @@ class FirebaseAuthRepository implements AuthRepository {
       final profile = await FirebaseFirestore.instance
           .collection('users')
           .doc(userId)
-          .get();
+          .get(const GetOptions(source: Source.server));
       final role = profile.data()?['role'];
       if (!profile.exists) {
         await _auth.signOut();
@@ -79,7 +79,11 @@ class FirebaseAuthRepository implements AuthRepository {
           'La cuenta inició sesión, pero no tiene un perfil de EventPass. No se asignó un rol automáticamente. Contacta al equipo para revisar el registro.',
         );
       }
-      if (role is! String || !_validRoles.contains(role)) {
+      if (profile.data()?['blocked'] == true) {
+        await _auth.signOut();
+        throw const AppException('Tu acceso a EventPass está bloqueado.');
+      }
+      if (role is! String || !{..._validRoles, 'admin'}.contains(role)) {
         await _auth.signOut();
         throw const AppException(
           'El perfil de EventPass tiene un rol inválido. No se modificó la cuenta; contacta al equipo para revisarla.',
@@ -106,9 +110,11 @@ class FirebaseAuthRepository implements AuthRepository {
     'email-already-in-use' => 'Ya existe una cuenta con ese correo.',
     'weak-password' => 'La contraseña debe tener al menos 6 caracteres.',
     'network-request-failed' => 'Revisa tu conexión e inténtalo de nuevo.',
-    'user-disabled' => 'Esta cuenta está deshabilitada en Firebase Authentication.',
+    'user-disabled' =>
+      'Esta cuenta está deshabilitada en Firebase Authentication.',
     'too-many-requests' => 'Firebase bloqueó temporalmente los intentos. Espera y vuelve a intentarlo.',
-    'operation-not-allowed' => 'El acceso con correo y contraseña no está habilitado en Firebase.',
+    'operation-not-allowed' =>
+      'El acceso con correo y contraseña no está habilitado en Firebase.',
     _ => 'No se pudo completar la solicitud. Inténtalo nuevamente.',
   };
 }

@@ -204,7 +204,9 @@ class _OrganizerEventTile extends StatelessWidget {
             spacing: 4,
             children: [
               TextButton.icon(
-                onPressed: onEdit,
+                onPressed: {'moderated', 'deleted'}.contains(event.status)
+                    ? null
+                    : onEdit,
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Editar'),
               ),
@@ -213,7 +215,11 @@ class _OrganizerEventTile extends StatelessWidget {
                 icon: const Icon(Icons.groups_outlined),
                 label: const Text('Participantes'),
               ),
-              if (event.status != 'cancelled') ...[
+              if (!{
+                'cancelled',
+                'moderated',
+                'deleted',
+              }.contains(event.status)) ...[
                 TextButton(
                   onPressed: onTogglePublish,
                   child: Text(
@@ -225,12 +231,13 @@ class _OrganizerEventTile extends StatelessWidget {
                   child: const Text('Cancelar evento'),
                 ),
               ] else
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text(
-                    'Cancelado',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(switch (event.status) {
+                    'moderated' => 'Retirado por administración',
+                    'deleted' => 'Eliminado por administración',
+                    _ => 'Cancelado',
+                  }, style: TextStyle(color: AppColors.muted)),
                 ),
             ],
           ),

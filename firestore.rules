@@ -2,10 +2,89 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isParticipant() {
-      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'participant';
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function eventPath(id) { return /databases/$(database)/documents/events/$(id); }
+    function auditPath(id) { return /databases/$(database)/documents/adminAudit/$(id); }
+    function guardPath() { return /databases/$(database)/documents/adminConfig/access; }
+    function active() {
+      return signedIn() && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.get('blocked', false) == false;
     }
-    function isOrganizer() { return signedIn() && resource.data.organizerId == request.auth.uid; }
+    function hasRole(role) {
+      return active() && get(userPath(request.auth.uid)).data.role == role;
+    }
+    function isParticipant() { return hasRole('participant'); }
+    function isAdmin() { return hasRole('admin'); }
+    function isOrganizer() { return hasRole('organizer') && resource.data.organizerId == request.auth.uid; }
+    function normalRole(role) { return role in ['participant', 'organizer']; }
+    function audit(id, kind, target, from, to) {
+      let entry = getAfter(auditPath(id)).data;
+      return !exists(auditPath(id)) && entry.actor == request.auth.uid
+        && entry.kind == kind && entry.target == target
+        && entry.from == from && entry.to == to;
+    }
+    function blockState(data) { return data.get('blocked', false) ? 'blocked' : 'active'; }
+    function validRoleTransition(old, next) {
+      return (normalRole(old.role) && next.role == 'admin' && next.previousRole == old.role)
+        || (old.role == 'admin' && normalRole(next.role)
+          && next.role == old.get('previousRole', 'participant')
+          && !next.keys().hasAny(['previousRole']));
+    }
+    function adminRoleChange(uid, old, next) {
+      let guard = getAfter(guardPath()).data;
+      return old.get('blocked', false) == false && next.get('blocked', false) == false
+        && next.diff(old).affectedKeys().hasOnly(['role', 'previousRole', 'adminAction'])
+        && validRoleTransition(old, next)
+        && guard.target == uid && guard.action == next.adminAction
+        && guard.count == get(guardPath()).data.count + (next.role == 'admin' ? 1 : -1)
+        && guard.count >= 1 && audit(next.adminAction, 'role', uid, old.role, next.role);
+    }
+    function adminBlockChange(uid, old, next) {
+      return normalRole(old.role) && next.blocked is bool
+        && next.diff(old).affectedKeys().hasOnly(['blocked', 'adminAction'])
+        && blockState(old) != blockState(next)
+        && audit(next.adminAction, 'block', uid, blockState(old), blockState(next));
+    }
+    function eventTransition(old, next) {
+      return (old in ['draft', 'published', 'cancelled', 'moderated'] && next == 'deleted')
+        || (old in ['draft', 'published', 'cancelled'] && next == 'moderated')
+        || (old == 'moderated' && next == 'draft');
+    }
+    function auditMatches(id, entry, path) {
+      let old = get(path).data;
+      let next = getAfter(path).data;
+      return old.get('adminAction', '') != id && next.adminAction == id
+        && (entry.kind == 'block'
+          ? entry.from == blockState(old) && entry.to == blockState(next) && entry.from != entry.to
+          : entry.kind == 'role'
+            ? validRoleTransition(old, next) && entry.from == old.role && entry.to == next.role
+            : eventTransition(old.status, next.status) && entry.from == old.status && entry.to == next.status);
+    }
+
+    match /adminAudit/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['actor', 'target', 'kind', 'from', 'to', 'at'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.target is string
+        && request.resource.data.kind in ['block', 'role', 'event']
+        && auditMatches(id, request.resource.data,
+          request.resource.data.kind == 'event'
+            ? eventPath(request.resource.data.target) : userPath(request.resource.data.target));
+    }
+    match /adminConfig/access {
+      allow read: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['count', 'target', 'action'])
+        && request.resource.data.count is int && request.resource.data.count >= 1
+        && request.resource.data.target is string && request.resource.data.target != request.auth.uid
+        && adminRoleChange(request.resource.data.target, get(userPath(request.resource.data.target)).data,
+          getAfter(userPath(request.resource.data.target)).data);
+    }
+    match /{path=**}/reservations/{id} {
+      allow read: if isAdmin();
+    }
     function reservationPath(eventId, userId) {
       return /databases/$(database)/documents/events/$(eventId)/reservations/$(userId);
     }
@@ -14,23 +93,27 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.role in ['participant', 'organizer']
         && request.resource.data.keys().hasOnly(['email', 'role', 'createdAt']);
-      allow read: if signedIn() && request.auth.uid == userId;
-      allow update: if signedIn() && request.auth.uid == userId
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
+      allow update: if active() && request.auth.uid == userId
         && request.resource.data.role == resource.data.role
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'displayName']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'displayName'])
+        || (isAdmin() && request.auth.uid != userId
+          && (adminBlockChange(userId, resource.data, request.resource.data)
+            || adminRoleChange(userId, resource.data, request.resource.data)));
       allow delete: if false;
     }
 
     match /events/{eventId} {
-      allow read: if resource.data.status == 'published' || isOrganizer();
-      allow create: if signedIn()
+      allow read: if resource.data.status == 'published' || isOrganizer() || isAdmin();
+      allow get: if isParticipant() && exists(reservationPath(eventId, request.auth.uid));
+      allow create: if hasRole('organizer')
         && request.resource.data.organizerId == request.auth.uid
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'organizer'
+        && !request.resource.data.keys().hasAny(['adminAction'])
         && request.resource.data.capacity is int
         && request.resource.data.capacity > 0
         && request.resource.data.reservedCount == 0
         && request.resource.data.status in ['draft', 'published'];
-      allow update: if isOrganizer()
+      allow update: if isOrganizer() && !(resource.data.status in ['moderated', 'deleted'])
         && request.resource.data.organizerId == resource.data.organizerId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'category', 'description', 'imageUrl', 'venue', 'startsAt',
@@ -40,6 +123,9 @@ service cloud.firestore {
         && request.resource.data.capacity > 0
         && request.resource.data.capacity >= resource.data.reservedCount
         && request.resource.data.status in ['draft', 'published', 'cancelled']
+        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminAction'])
+          && eventTransition(resource.data.status, request.resource.data.status)
+          && audit(request.resource.data.adminAction, 'event', eventId, resource.data.status, request.resource.data.status))
         || (isParticipant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedCount'])
           && request.resource.data.reservedCount == resource.data.reservedCount + 1
           && resource.data.status == 'published'
@@ -53,10 +139,12 @@ service cloud.firestore {
           && existsAfter(reservationPath(eventId, request.auth.uid))
           && getAfter(reservationPath(eventId, request.auth.uid)).data.status == 'cancelled'
           && get(reservationPath(eventId, request.auth.uid)).data.status == 'reserved');
-      allow delete: if isOrganizer() && resource.data.reservedCount == 0;
+      allow delete: if isOrganizer() && resource.data.reservedCount == 0
+        && !(resource.data.status in ['moderated', 'deleted']);
 
       match /reservations/{userId} {
-        allow read: if signedIn() && (request.auth.uid == userId || get(/databases/$(database)/documents/events/$(eventId)).data.organizerId == request.auth.uid);
+        allow read: if active() && (request.auth.uid == userId
+          || (hasRole('organizer') && get(eventPath(eventId)).data.organizerId == request.auth.uid));
         allow create: if isParticipant() && request.auth.uid == userId
           && request.resource.data.keys().hasOnly(['userId', 'eventId', 'status', 'reservedAt'])
           && request.resource.data.userId == userId

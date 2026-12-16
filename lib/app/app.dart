@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/session/account_access_gate.dart';
+import '../features/admin/presentation/admin_screen.dart';
 import '../core/theme/app_theme.dart';
 import '../core/navigation/app_route_observer.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -29,7 +31,12 @@ class EventPassApp extends StatelessWidget {
     initialLocation: '/',
     observers: [appRouteObserver],
     redirect: (context, state) async {
-      if (!state.matchedLocation.startsWith('/organizador')) return null;
+      final requiredRole = state.matchedLocation == '/admin'
+          ? 'admin'
+          : state.matchedLocation.startsWith('/organizador')
+          ? 'organizer'
+          : null;
+      if (requiredRole == null) return null;
       if (!firebaseReady) return '/ingresar';
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) return '/ingresar';
@@ -38,13 +45,25 @@ class EventPassApp extends StatelessWidget {
             .collection('users')
             .doc(user.uid)
             .get();
-        if (profile.data()?['role'] != 'organizer') return '/perfil';
+        if (profile.data()?['role'] != requiredRole ||
+            profile.data()?['blocked'] == true) {
+          return '/perfil';
+        }
         return null;
       } on FirebaseException {
         return '/perfil';
       }
     },
     routes: [
+      GoRoute(
+        path: '/admin',
+        builder: (context, state) {
+          final user = firebaseReady ? FirebaseAuth.instance.currentUser : null;
+          return user == null
+              ? LoginScreen(firebaseReady: firebaseReady)
+              : AdminScreen(uid: user.uid);
+        },
+      ),
       GoRoute(path: '/', builder: (context, state) => const WelcomeScreen()),
       GoRoute(
         path: '/inicio',
@@ -125,5 +144,8 @@ class EventPassApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: AppTheme.dark,
     routerConfig: _router,
+    builder: firebaseReady
+        ? (context, child) => AccountAccessGate(child: child!)
+        : null,
   );
 }

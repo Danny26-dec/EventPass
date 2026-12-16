@@ -11,7 +11,11 @@ class AuthViewModel extends ChangeNotifier {
   String? errorMessage;
   String? role;
 
-  String get landingPath => role == 'organizer' ? '/organizador' : '/inicio';
+  String get landingPath => switch (role) {
+    'organizer' => '/organizador',
+    'admin' => '/admin',
+    _ => '/inicio',
+  };
 
   Future<bool> signIn(String email, String password) =>
       _run(() => _repository.signIn(email: email, password: password));

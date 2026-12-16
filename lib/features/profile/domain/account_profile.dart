@@ -10,6 +10,7 @@ class AccountProfile {
   final String? displayName;
 
   String get roleLabel => switch (role) {
+    'admin' => 'Administrador',
     'organizer' => 'Organizador',
     'participant' => 'Participante',
     _ => 'Sin asignar',
