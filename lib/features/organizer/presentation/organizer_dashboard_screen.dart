@@ -61,6 +61,27 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
     if (mounted) context.go('/');
   }
 
+  Future<bool> _confirmDelete(String title) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar borrador'),
+        content: Text('¿Eliminar "$title"? Esta acción no se puede deshacer.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -131,28 +152,139 @@ class _OrganizerDashboardScreenState extends State<OrganizerDashboardScreen> {
             text: 'Todavía no tienes eventos. Crea uno para empezar.',
           );
         }
-        return ListView.builder(
+        final visible = viewModel.visibleEvents;
+        return ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
-          itemCount: events.length,
-          itemBuilder: (context, index) {
-            final Event event = events[index];
-            return _OrganizerEventTile(
-              event: event,
-              onEdit: () =>
-                  _openAndReload('/organizador/eventos/${event.id}/editar'),
-              onParticipants: () => context.push(
-                '/organizador/eventos/${event.id}/participantes',
+          children: [
+            _SummaryRow(viewModel: viewModel),
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: viewModel.setSearchQuery,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Buscar por título o lugar',
               ),
-              onTogglePublish: () async =>
-                  _showError(await viewModel.togglePublished(event)),
-              onCancel: () async =>
-                  _showError(await viewModel.cancelEvent(event)),
-            );
-          },
+            ),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final item in const [
+                    ('all', 'Todos'),
+                    ('published', 'Publicados'),
+                    ('draft', 'Borradores'),
+                    ('cancelled', 'Cancelados'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: FilterChip(
+                        selected: viewModel.statusFilter == item.$1,
+                        label: Text(item.$2),
+                        onSelected: (_) => viewModel.setStatusFilter(item.$1),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                    'Ningún evento coincide con el filtro.',
+                    style: TextStyle(color: AppColors.muted),
+                  ),
+                ),
+              )
+            else
+              for (final event in visible)
+                _OrganizerEventTile(
+                  event: event,
+                  onEdit: () =>
+                      _openAndReload('/organizador/eventos/${event.id}/editar'),
+                  onParticipants: () => context.push(
+                    '/organizador/eventos/${event.id}/participantes',
+                  ),
+                  onTogglePublish: () async =>
+                      _showError(await viewModel.togglePublished(event)),
+                  onCancel: () async =>
+                      _showError(await viewModel.cancelEvent(event)),
+                  onDuplicate: () async {
+                    final error = await viewModel.duplicateEvent(
+                      event,
+                      () => FirebaseFirestore.instance
+                          .collection('events')
+                          .doc()
+                          .id,
+                    );
+                    _showError(error ?? 'Borrador duplicado.');
+                  },
+                  onDeleteDraft:
+                      event.status == 'draft' && event.reservedCount == 0
+                      ? () async {
+                          final ok = await _confirmDelete(event.title);
+                          if (ok) {
+                            _showError(await viewModel.deleteDraft(event));
+                          }
+                        }
+                      : null,
+                ),
+          ],
         );
       },
     );
   }
+}
+
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.viewModel});
+  final OrganizerDashboardViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      _MetricChip(label: 'Total', value: '${viewModel.totalCount}'),
+      _MetricChip(label: 'Publicados', value: '${viewModel.publishedCount}'),
+      _MetricChip(label: 'Borradores', value: '${viewModel.draftCount}'),
+      _MetricChip(label: 'Inscritos', value: '${viewModel.totalReserved}'),
+    ],
+  );
+}
+
+class _MetricChip extends StatelessWidget {
+  const _MetricChip({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: AppColors.elevated,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AppColors.accent,
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      ],
+    ),
+  );
 }
 
 class _OrganizerEventTile extends StatelessWidget {
@@ -162,12 +294,16 @@ class _OrganizerEventTile extends StatelessWidget {
     required this.onParticipants,
     required this.onTogglePublish,
     required this.onCancel,
+    required this.onDuplicate,
+    this.onDeleteDraft,
   });
   final Event event;
   final VoidCallback onEdit;
   final VoidCallback onParticipants;
   final VoidCallback onTogglePublish;
   final VoidCallback onCancel;
+  final VoidCallback onDuplicate;
+  final VoidCallback? onDeleteDraft;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -238,6 +374,17 @@ class _OrganizerEventTile extends StatelessWidget {
                     'deleted' => 'Eliminado por administración',
                     _ => 'Cancelado',
                   }, style: TextStyle(color: AppColors.muted)),
+                ),
+              TextButton.icon(
+                onPressed: onDuplicate,
+                icon: const Icon(Icons.copy_outlined, size: 18),
+                label: const Text('Duplicar'),
+              ),
+              if (onDeleteDraft != null)
+                TextButton.icon(
+                  onPressed: onDeleteDraft,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Eliminar'),
                 ),
             ],
           ),
