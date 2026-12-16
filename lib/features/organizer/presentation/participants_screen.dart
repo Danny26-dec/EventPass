@@ -23,22 +23,12 @@ class ParticipantsScreen extends StatefulWidget {
 class _ParticipantsScreenState extends State<ParticipantsScreen> {
   // Sin Firebase no se crea: no hay reservas que consultar.
   late final ParticipantsViewModel? _viewModel = widget.firebaseReady
-      ? ParticipantsViewModel(loadParticipants: _fetchParticipants)
+      ? ParticipantsViewModel(
+          loadReservations: () =>
+              FirestoreEventRepository(FirebaseFirestore.instance)
+                  .fetchParticipants(widget.eventId),
+        )
       : null;
-
-  Future<List<Participant>> _fetchParticipants() async {
-    final rows = await FirestoreEventRepository(FirebaseFirestore.instance)
-        .fetchParticipants(widget.eventId);
-    return [
-      for (final row in rows)
-        Participant(
-          userId: row['userId'] as String? ?? '',
-          reservedAt: row['reservedAt'] is Timestamp
-              ? (row['reservedAt'] as Timestamp).toDate()
-              : null,
-        ),
-    ];
-  }
 
   @override
   void initState() {
