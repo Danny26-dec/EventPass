@@ -467,8 +467,8 @@ class _OrganizerEventFormScreenState extends State<OrganizerEventFormScreen> {
                       ),
                     ],
                   ),
-                  const SimpleAttributionWidget(
-                    source: Text('© OpenStreetMap contributors'),
+                  SimpleAttributionLayer.singleLink(
+                    text: '© OpenStreetMap contributors',
                   ),
                 ],
               ),

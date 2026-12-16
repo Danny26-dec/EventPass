@@ -1,17 +1,17 @@
 # EventPass
 
-**Correcciones sobre v1.0.0 · Android y web · En revisión**
+**Versión 1.0.1 · Android y web**
 
 EventPass permite descubrir eventos locales y reservar entradas gratuitas con cupos limitados. Reúne en una misma aplicación la publicación de eventos, la gestión de inscripciones y la revisión administrativa.
 
-[Repositorio en GitHub](https://github.com/Danny26-dec/EventPass) · [Tablero en Trello](https://trello.com/b/I6YiRc9H/eventpass-proyecto-integrador-flutter)
+[Abrir EventPass en la web](https://eventpass-238fe.web.app/) · [Repositorio en GitHub](https://github.com/Danny26-dec/EventPass) · [Tablero en Trello](https://trello.com/b/I6YiRc9H/eventpass-proyecto-integrador-flutter)
 
 ## Roles
 
 | Rol | Funcionalidades |
 | --- | --- |
-| **Participante** | Explorar, buscar y filtrar eventos publicados, consultar detalles y ubicaciones, guardar favoritos, reservar o cancelar entradas gratuitas y consultar el historial y el QR de sus entradas. |
-| **Organizador** | Crear, editar, publicar y cancelar eventos propios, definir fecha, lugar, categoría, fotografía y cupos, y consultar las inscripciones. |
+| **Participante** | Explorar, buscar y filtrar eventos publicados, consultar detalles, abrir el mapa y compartir enlaces de eventos, guardar favoritos, reservar o cancelar entradas gratuitas, filtrar el historial por estado y mostrar el QR de las entradas activas. |
+| **Organizador** | Crear, editar, publicar y cancelar eventos propios, definir fecha, lugar, categoría, fotografía y cupos, seleccionar una ubicación en el mapa y consultar las inscripciones. El panel muestra estadísticas, permite buscar y filtrar eventos propios, duplicarlos como borrador y eliminar borradores sin reservas. |
 | **Administrador** | Consultar estadísticas, gestionar usuarios, moderar eventos, consultar reservas, administrar permisos y acceder a su cuenta. |
 
 El catálogo publicado se puede explorar como visitante. Para reservar se necesita una cuenta de Participante. Las reservas y los cupos se actualizan mediante una transacción de Firestore. En **Mi cuenta → Cambiar de rol**, una cuenta personal puede alternar entre Participante y Organizador y conservar su UID, sus datos y su último rol.
@@ -50,7 +50,7 @@ Capturas reales del avance `v0.7.0`, correspondientes a las pantallas públicas 
 | Integrante | Aportes |
 | --- | --- |
 | **Eva Daniela Flores Arroyo** | Base Flutter, tema y navegación, autenticación y roles, catálogo y filtros, gestión de eventos, reservas con control de cupos, reglas de Firestore y panel administrativo. |
-| **Romina Poma Matias** | Mapa y marcadores, carga de fotografías, favoritos con SQLite, historial y entradas QR, y refactorización de pantallas con ViewModels. |
+| **Romina Poma Matias** | Mapa y marcadores, carga de fotografías, favoritos con SQLite, historial y entradas QR, refactorización de pantallas con ViewModels y mejoras en los paneles de Organizador y Participante, incluidos el selector de ubicación y los filtros de entradas. |
 
 ## Tecnologías y arquitectura
 
@@ -101,7 +101,7 @@ Los documentos principales son `users/{uid}`, `events/{id}` y `events/{id}/reser
 ```sh
 git clone https://github.com/Danny26-dec/EventPass.git
 cd EventPass
-git checkout v1.0.0
+git checkout v1.0.1
 flutter doctor
 flutter pub get
 firebase login
@@ -116,7 +116,7 @@ La aplicación usa la configuración de Cloudinary de EventPass. Para un entorno
 
 ## Migración de las cuentas administrativas existentes
 
-El proyecto `eventpass-238fe` ya tiene las dos cuentas administrativas. La nueva jerarquía todavía no está desplegada. El script [prepare_admin_migration.mjs](scripts/prepare_admin_migration.mjs) verifica que los UID indicados correspondan a administradores activos en Authentication y Firestore, que el contador coincida y que no haya una migración previa. Por defecto solo lee y muestra el resumen.
+Las reglas de la jerarquía administrativa y la migración de los perfiles existentes ya se aplicaron en `eventpass-238fe`. Daniela y Romina conservaron sus UID y sus niveles de autoridad. El procedimiento siguiente sirve para preparar una migración equivalente en otro entorno autorizado con cuentas administrativas existentes. El script [prepare_admin_migration.mjs](scripts/prepare_admin_migration.mjs) verifica que los UID indicados correspondan a administradores activos en Authentication y Firestore, que el contador coincida y que no haya una migración previa. Por defecto solo lee y muestra el resumen.
 
 1. Desde una sesión autorizada de Google Cloud obtén un token OAuth de corta duración con acceso administrativo a Authentication y Firestore. Colócalo en `EVENTPASS_MIGRATION_TOKEN` en la terminal, sin guardarlo en el repositorio ni escribirlo en el historial. Pasa los UID comprobados en Firebase Authentication.
 2. Ejecuta `node scripts/prepare_admin_migration.mjs --owner-uid UID_DANIELA --lead-uid UID_ROMINA`. Revisa que se conservan ambas cuentas y respalda las reglas activas, los perfiles administrativos y el documento `adminConfig/access` por un medio privado.
@@ -129,10 +129,12 @@ Los usuarios con permisos IAM de Editor o Propietario que les permitan escribir 
 
 | Comprobación | Resultado observado |
 | --- | --- |
-| Flutter | **48 pruebas aprobadas** en esta rama, con cobertura de navegación, formularios y módulos existentes. |
+| Flutter | `flutter analyze` sin incidencias y **51 pruebas aprobadas**. Incluyen navegación, formularios, favoritos, historial y QR, filtros y estadísticas del organizador, duplicación como borrador y protección de borradores con reservas. |
 | Firebase Emulator Suite | **15 pruebas aprobadas** en un entorno aislado. Incluyen cambios de rol con conservación de datos, permisos directos, protección de cuentas y revocaciones simultáneas. |
-| Firebase real | Verificación de las dos cuentas administrativas y ensayo de la migración en modo lectura. La publicación y las pruebas autenticadas de esta corrección en producción están pendientes. |
-| Cloudinary | Carga y recuperación de archivos PNG y JPEG comprobadas con HTTP 200 en el entorno de EventPass. |
+| Firebase real | Reglas desplegadas y jerarquía de Daniela y Romina verificada en los datos de producción. La validación interactiva con cuentas reales queda a cargo del equipo. |
+| Cloudinary | Carga y recuperación de archivos PNG y JPEG comprobadas con HTTP 200 en la verificación anterior de EventPass. |
+| Chrome con Firebase Emulator Suite | Inicio de sesión como Organizador, métricas del panel, carga del mapa con atribución de OpenStreetMap y selección y guardado de coordenadas en un evento local. |
+| Android | APK de compilación `1.0.1+3` instalado e iniciado en un emulador Pixel 8. La configuración actual usa la firma de depuración para la instalación directa. |
 
 Para reproducir las verificaciones en un entorno local:
 
