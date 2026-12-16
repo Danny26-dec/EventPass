@@ -39,6 +39,7 @@ En este avance:
 - **Entradas digitales e historial** (`/mis-entradas`): al reservar o cancelar, la reserva de Firestore se copia a SQLite; cada entrada muestra un QR (`eventpass://ticket/<id>`) y su estado (vigente o cancelada). Firestore sigue siendo la fuente oficial al validar el acceso.
 - **Fotografías con Cloudinary**: en el formulario del organizador, «Subir fotografía desde la galería» sube la imagen (JPG, PNG o WEBP, máximo 5 MB) con un preset sin firma y guarda la URL HTTPS en Firestore junto al evento. El nombre de la nube y el preset no son secretos; se pueden cambiar con `--dart-define=CLOUDINARY_CLOUD_NAME=...` y `--dart-define=CLOUDINARY_UPLOAD_PRESET=...`.
 - **Validaciones, carga y errores**: los cupos no pueden quedar por debajo de los ya reservados, la fecha debe ser futura, los botones muestran indicadores de carga y los fallos de red o de permisos muestran mensajes claros con opción de reintentar.
+- **Arquitectura MVVM**: cada pantalla (View) solo dibuja el estado de su ViewModel (`FavoritesViewModel`, `EventMapViewModel`, `MyTicketsViewModel`, con `ChangeNotifier` y `ListenableBuilder`), y el ViewModel usa los repositorios de la capa `data` (SQLite, Firestore, Cloudinary).
 
 ## Estado de Firebase real
 

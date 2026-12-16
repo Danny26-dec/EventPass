@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../events/data/firestore_event_repository.dart';
 import '../../events/data/sample_events.dart';
 import '../../events/domain/event.dart';
+import 'event_map_view_model.dart';
 
 class EventMapScreen extends StatefulWidget {
   const EventMapScreen({required this.firebaseReady, super.key});
@@ -18,44 +19,44 @@ class EventMapScreen extends StatefulWidget {
 }
 
 class _EventMapScreenState extends State<EventMapScreen> {
-  late Future<List<Event>> _events;
-  Event? _selected;
+  late final _viewModel = EventMapViewModel(
+    loadEvents: widget.firebaseReady ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished : () async => sampleEvents,
+  );
 
   @override
   void initState() {
     super.initState();
-    _events = _loadEvents();
+    _viewModel.load();
   }
 
-  Future<List<Event>> _loadEvents() => widget.firebaseReady ? FirestoreEventRepository(FirebaseFirestore.instance).fetchPublished() : Future.value(sampleEvents);
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Eventos en el mapa')),
     body: SafeArea(
       top: false,
-      child: FutureBuilder<List<Event>>(
-        future: _events,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) {
+      child: ListenableBuilder(
+        listenable: _viewModel,
+        builder: (context, _) {
+          if (_viewModel.isLoading) return const Center(child: CircularProgressIndicator());
+          if (_viewModel.loadFailed) {
             return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('No se pudieron cargar los eventos.'),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _events = _loadEvents();
-                    }),
-                    child: const Text('Intentar de nuevo'),
-                  ),
+                  TextButton(onPressed: _viewModel.load, child: const Text('Intentar de nuevo')),
                 ],
               ),
             );
           }
-          final mappedEvents = (snapshot.data ?? []).where((event) => event.latitude != null && event.longitude != null).toList();
-          final selected = _selected;
+          final mappedEvents = _viewModel.mappedEvents;
+          final selected = _viewModel.selected;
           return Stack(
             children: [
               FlutterMap(
@@ -71,7 +72,7 @@ class _EventMapScreenState extends State<EventMapScreen> {
                           maxZoom: 15,
                         ),
                   // Tocar el mapa fuera de un marcador cierra la tarjeta del evento.
-                  onTap: (_, _) => setState(() => _selected = null),
+                  onTap: (_, _) => _viewModel.select(null),
                 ),
                 children: [
                   TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'edu.eventpass.eventpass'),
@@ -85,7 +86,7 @@ class _EventMapScreenState extends State<EventMapScreen> {
                           // La punta del pin queda justo sobre la coordenada.
                           alignment: Alignment.topCenter,
                           child: GestureDetector(
-                            onTap: () => setState(() => _selected = event),
+                            onTap: () => _viewModel.select(event),
                             child: _EventPin(selected: selected?.id == event.id, label: event.title),
                           ),
                         ),
