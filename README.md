@@ -10,7 +10,7 @@ EventPass permite descubrir eventos locales y reservar entradas gratuitas con cu
 
 | Rol | Funcionalidades |
 | --- | --- |
-| **Participante** | Explorar, buscar y filtrar eventos publicados, consultar detalles, abrir el mapa y compartir enlaces de eventos, guardar favoritos, reservar o cancelar entradas gratuitas, filtrar el historial por estado y mostrar el QR de las entradas activas. |
+| **Participante** | Explorar, buscar y filtrar eventos publicados, consultar detalles, abrir el mapa y copiar los datos de un evento para compartirlos, guardar favoritos, reservar o cancelar entradas gratuitas, filtrar el historial por estado y mostrar el QR de las entradas activas. |
 | **Organizador** | Crear, editar, publicar y cancelar eventos propios, definir fecha, lugar, categoría, fotografía y cupos, seleccionar una ubicación en el mapa y consultar las inscripciones. El panel muestra estadísticas, permite buscar y filtrar eventos propios, duplicarlos como borrador y eliminar borradores sin reservas. |
 | **Administrador** | Consultar estadísticas, gestionar usuarios, moderar eventos, consultar reservas, administrar permisos y acceder a su cuenta. |
 
@@ -131,9 +131,9 @@ Los usuarios con permisos IAM de Editor o Propietario que les permitan escribir 
 | --- | --- |
 | Flutter | `flutter analyze` sin incidencias y **51 pruebas aprobadas**. Incluyen navegación, formularios, favoritos, historial y QR, filtros y estadísticas del organizador, duplicación como borrador y protección de borradores con reservas. |
 | Firebase Emulator Suite | **15 pruebas aprobadas** en un entorno aislado. Incluyen cambios de rol con conservación de datos, permisos directos, protección de cuentas y revocaciones simultáneas. |
-| Firebase real | Reglas desplegadas y jerarquía de Daniela y Romina verificada en los datos de producción. La validación interactiva con cuentas reales queda a cargo del equipo. |
+| Firebase real | Reglas desplegadas y jerarquía de Daniela y Romina verificada en los datos de producción. En Chrome, una sesión administrativa existente cargó el panel y sus estadísticas. Queda pendiente la verificación autenticada de Participante y Organizador con cuentas reales. |
 | Cloudinary | Carga y recuperación de archivos PNG y JPEG comprobadas con HTTP 200 en la verificación anterior de EventPass. |
-| Chrome con Firebase Emulator Suite | Inicio de sesión como Organizador, métricas del panel, carga del mapa con atribución de OpenStreetMap y selección y guardado de coordenadas en un evento local. |
+| Chrome con Firebase Emulator Suite | Inicio de sesión con los tres roles. Se comprobaron las métricas del Organizador, el selector de OpenStreetMap y el guardado de coordenadas, la consulta del evento y su marcador como Participante, y la visualización de los niveles de autoridad en Administración. |
 | Android | APK de compilación `1.0.1+3` instalado e iniciado en un emulador Pixel 8. La configuración actual usa la firma de depuración para la instalación directa. |
 
 Para reproducir las verificaciones en un entorno local:
